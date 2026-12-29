@@ -1,0 +1,1 @@
+fn run(a, selection, job) { let p = pen(); let m = a.margin; let w = job.width - 2.0 * m; let h = job.height - 2.0 * m; for j in 0..a.rows { for i in 0..a.cols { p.circle(m + if a.cols > 1 { w * i / (a.cols - 1) } else { w / 2.0 }, m + if a.rows > 1 { h * j / (a.rows - 1) } else { h / 2.0 }, a.dia / 2.0); } } p }

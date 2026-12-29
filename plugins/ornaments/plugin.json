@@ -1,0 +1,1003 @@
+{
+ "name": "Ornaments",
+ "author": "Kerfwright",
+ "license": "CC0-1.0",
+ "items": [
+  {
+   "kind": "vector",
+   "category": "Rosettes",
+   "name": "Rosettes",
+   "script": "petals.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 8.0,
+     "min": 3.0,
+     "max": 48.0,
+     "whole": true
+    },
+    {
+     "name": "hub",
+     "label": "Hub",
+     "default": 0.2,
+     "min": 0.0,
+     "max": 0.8,
+     "whole": false
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.8,
+     "min": 0.1,
+     "max": 2.0,
+     "whole": false
+    },
+    {
+     "name": "point",
+     "label": "Point",
+     "default": 0.5,
+     "min": 0.0,
+     "max": 2.5,
+     "whole": false
+    },
+    {
+     "name": "inner",
+     "label": "Inner",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 0.9,
+     "whole": false
+    },
+    {
+     "name": "ring",
+     "label": "Ring",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 0.3,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Slim 5-fold rosette": [
+     5.0,
+     0.15,
+     0.6,
+     0.4,
+     0.0,
+     0.0
+    ],
+    "Full 5-fold rosette": [
+     5.0,
+     0.22,
+     1.0,
+     0.3,
+     0.6,
+     0.0
+    ],
+    "Ringed 5-fold rosette": [
+     5.0,
+     0.25,
+     0.9,
+     1.2,
+     0.0,
+     0.06
+    ],
+    "Pointed 5-fold rosette": [
+     5.0,
+     0.1,
+     1.2,
+     2.2,
+     0.5,
+     0.04
+    ],
+    "Slim 6-fold rosette": [
+     6.0,
+     0.15,
+     0.6,
+     0.4,
+     0.0,
+     0.0
+    ],
+    "Full 6-fold rosette": [
+     6.0,
+     0.22,
+     1.0,
+     0.3,
+     0.6,
+     0.0
+    ],
+    "Ringed 6-fold rosette": [
+     6.0,
+     0.25,
+     0.9,
+     1.2,
+     0.0,
+     0.06
+    ],
+    "Pointed 6-fold rosette": [
+     6.0,
+     0.1,
+     1.2,
+     2.2,
+     0.5,
+     0.04
+    ],
+    "Slim 8-fold rosette": [
+     8.0,
+     0.15,
+     0.6,
+     0.4,
+     0.0,
+     0.0
+    ],
+    "Full 8-fold rosette": [
+     8.0,
+     0.22,
+     1.0,
+     0.3,
+     0.6,
+     0.0
+    ],
+    "Ringed 8-fold rosette": [
+     8.0,
+     0.25,
+     0.9,
+     1.2,
+     0.0,
+     0.06
+    ],
+    "Pointed 8-fold rosette": [
+     8.0,
+     0.1,
+     1.2,
+     2.2,
+     0.5,
+     0.04
+    ],
+    "Slim 12-fold rosette": [
+     12.0,
+     0.15,
+     0.6,
+     0.4,
+     0.0,
+     0.0
+    ],
+    "Full 12-fold rosette": [
+     12.0,
+     0.22,
+     1.0,
+     0.3,
+     0.6,
+     0.0
+    ],
+    "Ringed 12-fold rosette": [
+     12.0,
+     0.25,
+     0.9,
+     1.2,
+     0.0,
+     0.06
+    ],
+    "Pointed 12-fold rosette": [
+     12.0,
+     0.1,
+     1.2,
+     2.2,
+     0.5,
+     0.04
+    ],
+    "Slim 16-fold rosette": [
+     16.0,
+     0.15,
+     0.6,
+     0.4,
+     0.0,
+     0.0
+    ],
+    "Full 16-fold rosette": [
+     16.0,
+     0.22,
+     1.0,
+     0.3,
+     0.6,
+     0.0
+    ],
+    "Ringed 16-fold rosette": [
+     16.0,
+     0.25,
+     0.9,
+     1.2,
+     0.0,
+     0.06
+    ],
+    "Pointed 16-fold rosette": [
+     16.0,
+     0.1,
+     1.2,
+     2.2,
+     0.5,
+     0.04
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Stars and bursts",
+   "name": "Stars and bursts",
+   "script": "burst.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 8.0,
+     "min": 3.0,
+     "max": 60.0,
+     "whole": true
+    },
+    {
+     "name": "depth",
+     "label": "Depth",
+     "default": 0.4,
+     "min": 0.0,
+     "max": 0.95,
+     "whole": false
+    },
+    {
+     "name": "sharp",
+     "label": "Sharp",
+     "default": 1.0,
+     "min": 0.2,
+     "max": 4.0,
+     "whole": false
+    },
+    {
+     "name": "twist",
+     "label": "Twist",
+     "default": 0.0,
+     "min": -3.0,
+     "max": 3.0,
+     "whole": false
+    },
+    {
+     "name": "hole",
+     "label": "Hole",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 0.6,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Soft 5-fold burst": [
+     5.0,
+     0.35,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Swirling 5-fold burst": [
+     5.0,
+     0.45,
+     1.0,
+     1.2,
+     0.12
+    ],
+    "Crisp 5-fold burst": [
+     5.0,
+     0.6,
+     2.6,
+     0.0,
+     0.0
+    ],
+    "Scalloped 5-fold burst": [
+     5.0,
+     0.14,
+     0.6,
+     0.0,
+     0.55
+    ],
+    "Soft 6-fold burst": [
+     6.0,
+     0.35,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Swirling 6-fold burst": [
+     6.0,
+     0.45,
+     1.0,
+     1.2,
+     0.12
+    ],
+    "Crisp 6-fold burst": [
+     6.0,
+     0.6,
+     2.6,
+     0.0,
+     0.0
+    ],
+    "Scalloped 6-fold burst": [
+     6.0,
+     0.14,
+     0.6,
+     0.0,
+     0.55
+    ],
+    "Soft 8-fold burst": [
+     8.0,
+     0.35,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Swirling 8-fold burst": [
+     8.0,
+     0.45,
+     1.0,
+     1.2,
+     0.12
+    ],
+    "Crisp 8-fold burst": [
+     8.0,
+     0.6,
+     2.6,
+     0.0,
+     0.0
+    ],
+    "Scalloped 8-fold burst": [
+     8.0,
+     0.14,
+     0.6,
+     0.0,
+     0.55
+    ],
+    "Soft 12-fold burst": [
+     12.0,
+     0.35,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Swirling 12-fold burst": [
+     12.0,
+     0.45,
+     1.0,
+     1.2,
+     0.12
+    ],
+    "Crisp 12-fold burst": [
+     12.0,
+     0.6,
+     2.6,
+     0.0,
+     0.0
+    ],
+    "Scalloped 12-fold burst": [
+     12.0,
+     0.14,
+     0.6,
+     0.0,
+     0.55
+    ],
+    "Soft 24-fold burst": [
+     24.0,
+     0.35,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Swirling 24-fold burst": [
+     24.0,
+     0.45,
+     1.0,
+     1.2,
+     0.12
+    ],
+    "Crisp 24-fold burst": [
+     24.0,
+     0.6,
+     2.6,
+     0.0,
+     0.0
+    ],
+    "Scalloped 24-fold burst": [
+     24.0,
+     0.14,
+     0.6,
+     0.0,
+     0.55
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Line rosettes",
+   "name": "Line rosettes",
+   "script": "spiro.rhai",
+   "params": [
+    {
+     "name": "copies",
+     "label": "Copies",
+     "default": 6.0,
+     "min": 1.0,
+     "max": 24.0,
+     "whole": true
+    },
+    {
+     "name": "gap",
+     "label": "Gap",
+     "default": 0.08,
+     "min": 0.01,
+     "max": 0.4,
+     "whole": false
+    },
+    {
+     "name": "lobes",
+     "label": "Lobes",
+     "default": 8.0,
+     "min": 2.0,
+     "max": 40.0,
+     "whole": true
+    },
+    {
+     "name": "depth",
+     "label": "Depth",
+     "default": 0.3,
+     "min": 0.0,
+     "max": 0.8,
+     "whole": false
+    },
+    {
+     "name": "phase",
+     "label": "Phase",
+     "default": 0.5,
+     "min": 0.0,
+     "max": 3.2,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Aligned 6-lobe open line rosette": [
+     5.0,
+     0.12,
+     6.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 6-lobe open line rosette": [
+     5.0,
+     0.12,
+     6.0,
+     0.25,
+     0.5
+    ],
+    "Woven 6-lobe open line rosette": [
+     5.0,
+     0.12,
+     6.0,
+     0.2,
+     3.1416
+    ],
+    "Aligned 9-lobe open line rosette": [
+     5.0,
+     0.12,
+     9.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 9-lobe open line rosette": [
+     5.0,
+     0.12,
+     9.0,
+     0.25,
+     0.5
+    ],
+    "Woven 9-lobe open line rosette": [
+     5.0,
+     0.12,
+     9.0,
+     0.2,
+     3.1416
+    ],
+    "Aligned 16-lobe open line rosette": [
+     5.0,
+     0.12,
+     16.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 16-lobe open line rosette": [
+     5.0,
+     0.12,
+     16.0,
+     0.25,
+     0.5
+    ],
+    "Woven 16-lobe open line rosette": [
+     5.0,
+     0.12,
+     16.0,
+     0.2,
+     3.1416
+    ],
+    "Aligned 6-lobe dense line rosette": [
+     12.0,
+     0.06,
+     6.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 6-lobe dense line rosette": [
+     12.0,
+     0.06,
+     6.0,
+     0.25,
+     0.5
+    ],
+    "Woven 6-lobe dense line rosette": [
+     12.0,
+     0.06,
+     6.0,
+     0.2,
+     3.1416
+    ],
+    "Aligned 9-lobe dense line rosette": [
+     12.0,
+     0.06,
+     9.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 9-lobe dense line rosette": [
+     12.0,
+     0.06,
+     9.0,
+     0.25,
+     0.5
+    ],
+    "Woven 9-lobe dense line rosette": [
+     12.0,
+     0.06,
+     9.0,
+     0.2,
+     3.1416
+    ],
+    "Aligned 16-lobe dense line rosette": [
+     12.0,
+     0.06,
+     16.0,
+     0.25,
+     0.0
+    ],
+    "Drifting 16-lobe dense line rosette": [
+     12.0,
+     0.06,
+     16.0,
+     0.25,
+     0.5
+    ],
+    "Woven 16-lobe dense line rosette": [
+     12.0,
+     0.06,
+     16.0,
+     0.2,
+     3.1416
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Snowflakes",
+   "name": "Snowflakes",
+   "script": "flake.rhai",
+   "params": [
+    {
+     "name": "arms",
+     "label": "Arms",
+     "default": 6.0,
+     "min": 3.0,
+     "max": 12.0,
+     "whole": true
+    },
+    {
+     "name": "twigs",
+     "label": "Twigs",
+     "default": 3.0,
+     "min": 0.0,
+     "max": 8.0,
+     "whole": true
+    },
+    {
+     "name": "length",
+     "label": "Length",
+     "default": 0.35,
+     "min": 0.05,
+     "max": 0.7,
+     "whole": false
+    },
+    {
+     "name": "taper",
+     "label": "Taper",
+     "default": 0.6,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": false
+    },
+    {
+     "name": "angle",
+     "label": "Angle",
+     "default": 60.0,
+     "min": 15.0,
+     "max": 90.0,
+     "whole": false
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.06,
+     "min": 0.02,
+     "max": 0.15,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Classic light snowflake": [
+     6.0,
+     2.0,
+     0.3,
+     0.7,
+     60.0,
+     0.05
+    ],
+    "Swept light snowflake": [
+     6.0,
+     2.0,
+     0.3,
+     0.5,
+     40.0,
+     0.045
+    ],
+    "Square-cut light snowflake": [
+     6.0,
+     2.0,
+     0.3,
+     0.2,
+     90.0,
+     0.06
+    ],
+    "Classic full snowflake": [
+     6.0,
+     4.0,
+     0.4,
+     0.7,
+     60.0,
+     0.05
+    ],
+    "Swept full snowflake": [
+     6.0,
+     4.0,
+     0.4,
+     0.5,
+     40.0,
+     0.045
+    ],
+    "Square-cut full snowflake": [
+     6.0,
+     4.0,
+     0.4,
+     0.2,
+     90.0,
+     0.06
+    ],
+    "Classic feathered snowflake": [
+     6.0,
+     6.0,
+     0.34,
+     0.7,
+     60.0,
+     0.05
+    ],
+    "Swept feathered snowflake": [
+     6.0,
+     6.0,
+     0.34,
+     0.5,
+     40.0,
+     0.045
+    ],
+    "Square-cut feathered snowflake": [
+     6.0,
+     6.0,
+     0.34,
+     0.2,
+     90.0,
+     0.06
+    ],
+    "Classic eight-arm snowflake": [
+     8.0,
+     3.0,
+     0.28,
+     0.7,
+     60.0,
+     0.05
+    ],
+    "Swept eight-arm snowflake": [
+     8.0,
+     3.0,
+     0.28,
+     0.5,
+     40.0,
+     0.045
+    ],
+    "Square-cut eight-arm snowflake": [
+     8.0,
+     3.0,
+     0.28,
+     0.2,
+     90.0,
+     0.06
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Scrollwork",
+   "name": "Scrollwork",
+   "script": "scroll.rhai",
+   "params": [
+    {
+     "name": "turns",
+     "label": "Turns",
+     "default": 1.6,
+     "min": 0.6,
+     "max": 3.0,
+     "whole": false
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.09,
+     "min": 0.03,
+     "max": 0.2,
+     "whole": false
+    },
+    {
+     "name": "leaf",
+     "label": "Leaf",
+     "default": 0.6,
+     "min": 0.0,
+     "max": 1.5,
+     "whole": false
+    },
+    {
+     "name": "fold",
+     "label": "Fold",
+     "default": 2.0,
+     "min": 1.0,
+     "max": 4.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Single plain fine scroll": [
+     1.8,
+     0.05,
+     0.0,
+     1.0
+    ],
+    "Paired plain fine scroll": [
+     1.8,
+     0.05,
+     0.0,
+     2.0
+    ],
+    "Fourfold plain fine scroll": [
+     1.8,
+     0.05,
+     0.0,
+     4.0
+    ],
+    "Single leafy fine scroll": [
+     1.8,
+     0.05,
+     0.8,
+     1.0
+    ],
+    "Paired leafy fine scroll": [
+     1.8,
+     0.05,
+     0.8,
+     2.0
+    ],
+    "Fourfold leafy fine scroll": [
+     1.8,
+     0.05,
+     0.8,
+     4.0
+    ],
+    "Single plain bold scroll": [
+     1.4,
+     0.11,
+     0.0,
+     1.0
+    ],
+    "Paired plain bold scroll": [
+     1.4,
+     0.11,
+     0.0,
+     2.0
+    ],
+    "Fourfold plain bold scroll": [
+     1.4,
+     0.11,
+     0.0,
+     4.0
+    ],
+    "Single leafy bold scroll": [
+     1.4,
+     0.11,
+     0.8,
+     1.0
+    ],
+    "Paired leafy bold scroll": [
+     1.4,
+     0.11,
+     0.8,
+     2.0
+    ],
+    "Fourfold leafy bold scroll": [
+     1.4,
+     0.11,
+     0.8,
+     4.0
+    ],
+    "Single plain tight scroll": [
+     2.3,
+     0.06,
+     0.0,
+     1.0
+    ],
+    "Paired plain tight scroll": [
+     2.3,
+     0.06,
+     0.0,
+     2.0
+    ],
+    "Fourfold plain tight scroll": [
+     2.3,
+     0.06,
+     0.0,
+     4.0
+    ],
+    "Single leafy tight scroll": [
+     2.3,
+     0.06,
+     0.8,
+     1.0
+    ],
+    "Paired leafy tight scroll": [
+     2.3,
+     0.06,
+     0.8,
+     2.0
+    ],
+    "Fourfold leafy tight scroll": [
+     2.3,
+     0.06,
+     0.8,
+     4.0
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Gears",
+   "name": "Gears",
+   "script": "gear.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 16.0,
+     "min": 6.0,
+     "max": 80.0,
+     "whole": true
+    },
+    {
+     "name": "tooth",
+     "label": "Tooth",
+     "default": 0.15,
+     "min": 0.04,
+     "max": 0.4,
+     "whole": false
+    },
+    {
+     "name": "bore",
+     "label": "Bore",
+     "default": 0.2,
+     "min": 0.05,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "holes",
+     "label": "Holes",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 12.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Gear 8 teeth": [
+     8.0,
+     0.305,
+     0.18,
+     0.0
+    ],
+    "Gear 8 teeth spoked": [
+     8.0,
+     0.305,
+     0.18,
+     5.0
+    ],
+    "Gear 12 teeth": [
+     12.0,
+     0.213,
+     0.18,
+     0.0
+    ],
+    "Gear 12 teeth spoked": [
+     12.0,
+     0.213,
+     0.18,
+     5.0
+    ],
+    "Gear 16 teeth": [
+     16.0,
+     0.168,
+     0.18,
+     0.0
+    ],
+    "Gear 16 teeth spoked": [
+     16.0,
+     0.168,
+     0.18,
+     5.0
+    ],
+    "Gear 24 teeth": [
+     24.0,
+     0.122,
+     0.18,
+     0.0
+    ],
+    "Gear 24 teeth spoked": [
+     24.0,
+     0.122,
+     0.18,
+     5.0
+    ],
+    "Gear 36 teeth": [
+     36.0,
+     0.091,
+     0.18,
+     0.0
+    ],
+    "Gear 36 teeth spoked": [
+     36.0,
+     0.091,
+     0.18,
+     5.0
+    ]
+   },
+   "aspect": 1.0
+  }
+ ]
+}

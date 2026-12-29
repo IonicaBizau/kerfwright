@@ -1,0 +1,742 @@
+{
+ "name": "Frames and signs",
+ "author": "Kerfwright",
+ "license": "CC0-1.0",
+ "items": [
+  {
+   "kind": "vector",
+   "category": "Plaques",
+   "name": "Plaques",
+   "script": "plaque.rhai",
+   "params": [
+    {
+     "name": "ratio",
+     "label": "Ratio",
+     "default": 0.6,
+     "min": 0.15,
+     "max": 3.0,
+     "whole": false
+    },
+    {
+     "name": "corner",
+     "label": "Corner",
+     "default": 0.1,
+     "min": 0.01,
+     "max": 0.2,
+     "whole": false
+    },
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 3.0,
+     "whole": true
+    },
+    {
+     "name": "line",
+     "label": "Line",
+     "default": 0.03,
+     "min": 0.0,
+     "max": 0.1,
+     "whole": false
+    },
+    {
+     "name": "double",
+     "label": "Double",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Plain rounded wide plaque": [
+     0.4,
+     0.12,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined rounded wide plaque": [
+     0.4,
+     0.12,
+     0.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined rounded wide plaque": [
+     0.4,
+     0.12,
+     0.0,
+     0.035,
+     1.0
+    ],
+    "Plain scooped wide plaque": [
+     0.4,
+     0.12,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Lined scooped wide plaque": [
+     0.4,
+     0.12,
+     1.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined scooped wide plaque": [
+     0.4,
+     0.12,
+     1.0,
+     0.035,
+     1.0
+    ],
+    "Plain clipped wide plaque": [
+     0.4,
+     0.1,
+     2.0,
+     0.0,
+     0.0
+    ],
+    "Lined clipped wide plaque": [
+     0.4,
+     0.1,
+     2.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined clipped wide plaque": [
+     0.4,
+     0.1,
+     2.0,
+     0.035,
+     1.0
+    ],
+    "Plain stepped wide plaque": [
+     0.4,
+     0.07,
+     3.0,
+     0.0,
+     0.0
+    ],
+    "Lined stepped wide plaque": [
+     0.4,
+     0.07,
+     3.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined stepped wide plaque": [
+     0.4,
+     0.07,
+     3.0,
+     0.035,
+     1.0
+    ],
+    "Plain rounded classic plaque": [
+     0.65,
+     0.12,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined rounded classic plaque": [
+     0.65,
+     0.12,
+     0.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined rounded classic plaque": [
+     0.65,
+     0.12,
+     0.0,
+     0.035,
+     1.0
+    ],
+    "Plain scooped classic plaque": [
+     0.65,
+     0.12,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Lined scooped classic plaque": [
+     0.65,
+     0.12,
+     1.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined scooped classic plaque": [
+     0.65,
+     0.12,
+     1.0,
+     0.035,
+     1.0
+    ],
+    "Plain clipped classic plaque": [
+     0.65,
+     0.1,
+     2.0,
+     0.0,
+     0.0
+    ],
+    "Lined clipped classic plaque": [
+     0.65,
+     0.1,
+     2.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined clipped classic plaque": [
+     0.65,
+     0.1,
+     2.0,
+     0.035,
+     1.0
+    ],
+    "Plain stepped classic plaque": [
+     0.65,
+     0.07,
+     3.0,
+     0.0,
+     0.0
+    ],
+    "Lined stepped classic plaque": [
+     0.65,
+     0.07,
+     3.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined stepped classic plaque": [
+     0.65,
+     0.07,
+     3.0,
+     0.035,
+     1.0
+    ],
+    "Plain rounded square plaque": [
+     1.0,
+     0.12,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined rounded square plaque": [
+     1.0,
+     0.12,
+     0.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined rounded square plaque": [
+     1.0,
+     0.12,
+     0.0,
+     0.035,
+     1.0
+    ],
+    "Plain scooped square plaque": [
+     1.0,
+     0.12,
+     1.0,
+     0.0,
+     0.0
+    ],
+    "Lined scooped square plaque": [
+     1.0,
+     0.12,
+     1.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined scooped square plaque": [
+     1.0,
+     0.12,
+     1.0,
+     0.035,
+     1.0
+    ],
+    "Plain clipped square plaque": [
+     1.0,
+     0.1,
+     2.0,
+     0.0,
+     0.0
+    ],
+    "Lined clipped square plaque": [
+     1.0,
+     0.1,
+     2.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined clipped square plaque": [
+     1.0,
+     0.1,
+     2.0,
+     0.035,
+     1.0
+    ],
+    "Plain stepped square plaque": [
+     1.0,
+     0.07,
+     3.0,
+     0.0,
+     0.0
+    ],
+    "Lined stepped square plaque": [
+     1.0,
+     0.07,
+     3.0,
+     0.03,
+     0.0
+    ],
+    "Double-lined stepped square plaque": [
+     1.0,
+     0.07,
+     3.0,
+     0.035,
+     1.0
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Shields",
+   "name": "Shields",
+   "script": "shield.rhai",
+   "params": [
+    {
+     "name": "height",
+     "label": "Height",
+     "default": 0.7,
+     "min": 0.3,
+     "max": 1.2,
+     "whole": false
+    },
+    {
+     "name": "belly",
+     "label": "Belly",
+     "default": 0.8,
+     "min": 0.1,
+     "max": 1.2,
+     "whole": false
+    },
+    {
+     "name": "shoulder",
+     "label": "Shoulder",
+     "default": 0.35,
+     "min": 0.1,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "dip",
+     "label": "Dip",
+     "default": 0.06,
+     "min": -0.1,
+     "max": 0.2,
+     "whole": false
+    },
+    {
+     "name": "peak",
+     "label": "Peak",
+     "default": 0.04,
+     "min": -0.1,
+     "max": 0.2,
+     "whole": false
+    },
+    {
+     "name": "line",
+     "label": "Line",
+     "default": 0.04,
+     "min": 0.0,
+     "max": 0.1,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Plain flat-top tall shield": [
+     0.85,
+     0.6,
+     0.35,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined flat-top tall shield": [
+     0.85,
+     0.6,
+     0.35,
+     0.0,
+     0.0,
+     0.045
+    ],
+    "Plain crested tall shield": [
+     0.85,
+     0.6,
+     0.32,
+     0.08,
+     0.1,
+     0.0
+    ],
+    "Lined crested tall shield": [
+     0.85,
+     0.6,
+     0.32,
+     0.08,
+     0.1,
+     0.045
+    ],
+    "Plain curved tall shield": [
+     0.85,
+     0.6,
+     0.35,
+     -0.08,
+     0.0,
+     0.0
+    ],
+    "Lined curved tall shield": [
+     0.85,
+     0.6,
+     0.35,
+     -0.08,
+     0.0,
+     0.045
+    ],
+    "Plain flat-top broad shield": [
+     0.55,
+     1.0,
+     0.35,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined flat-top broad shield": [
+     0.55,
+     1.0,
+     0.35,
+     0.0,
+     0.0,
+     0.045
+    ],
+    "Plain crested broad shield": [
+     0.55,
+     1.0,
+     0.32,
+     0.08,
+     0.1,
+     0.0
+    ],
+    "Lined crested broad shield": [
+     0.55,
+     1.0,
+     0.32,
+     0.08,
+     0.1,
+     0.045
+    ],
+    "Plain curved broad shield": [
+     0.55,
+     1.0,
+     0.35,
+     -0.08,
+     0.0,
+     0.0
+    ],
+    "Lined curved broad shield": [
+     0.55,
+     1.0,
+     0.35,
+     -0.08,
+     0.0,
+     0.045
+    ],
+    "Plain flat-top pointed shield": [
+     0.75,
+     0.25,
+     0.35,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Lined flat-top pointed shield": [
+     0.75,
+     0.25,
+     0.35,
+     0.0,
+     0.0,
+     0.045
+    ],
+    "Plain crested pointed shield": [
+     0.75,
+     0.25,
+     0.32,
+     0.08,
+     0.1,
+     0.0
+    ],
+    "Lined crested pointed shield": [
+     0.75,
+     0.25,
+     0.32,
+     0.08,
+     0.1,
+     0.045
+    ],
+    "Plain curved pointed shield": [
+     0.75,
+     0.25,
+     0.35,
+     -0.08,
+     0.0,
+     0.0
+    ],
+    "Lined curved pointed shield": [
+     0.75,
+     0.25,
+     0.35,
+     -0.08,
+     0.0,
+     0.045
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Ribbons",
+   "name": "Ribbons",
+   "script": "ribbon.rhai",
+   "params": [
+    {
+     "name": "height",
+     "label": "Height",
+     "default": 0.3,
+     "min": 0.1,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "bend",
+     "label": "Bend",
+     "default": 0.2,
+     "min": -0.6,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "tail",
+     "label": "Tail",
+     "default": 0.35,
+     "min": 0.1,
+     "max": 0.8,
+     "whole": false
+    },
+    {
+     "name": "notch",
+     "label": "Notch",
+     "default": 0.12,
+     "min": 0.0,
+     "max": 0.3,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Short straight slim ribbon": [
+     0.2,
+     0.0,
+     0.25,
+     0.1
+    ],
+    "Long straight slim ribbon": [
+     0.2,
+     0.0,
+     0.5,
+     0.18
+    ],
+    "Short arched slim ribbon": [
+     0.2,
+     0.3,
+     0.25,
+     0.1
+    ],
+    "Long arched slim ribbon": [
+     0.2,
+     0.3,
+     0.5,
+     0.18
+    ],
+    "Short smiling slim ribbon": [
+     0.2,
+     -0.3,
+     0.25,
+     0.1
+    ],
+    "Long smiling slim ribbon": [
+     0.2,
+     -0.3,
+     0.5,
+     0.18
+    ],
+    "Short straight broad ribbon": [
+     0.36,
+     0.0,
+     0.25,
+     0.1
+    ],
+    "Long straight broad ribbon": [
+     0.36,
+     0.0,
+     0.5,
+     0.18
+    ],
+    "Short arched broad ribbon": [
+     0.36,
+     0.3,
+     0.25,
+     0.1
+    ],
+    "Long arched broad ribbon": [
+     0.36,
+     0.3,
+     0.5,
+     0.18
+    ],
+    "Short smiling broad ribbon": [
+     0.36,
+     -0.3,
+     0.25,
+     0.1
+    ],
+    "Long smiling broad ribbon": [
+     0.36,
+     -0.3,
+     0.5,
+     0.18
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Wreaths",
+   "name": "Wreaths",
+   "script": "wreath.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 12.0,
+     "min": 4.0,
+     "max": 40.0,
+     "whole": true
+    },
+    {
+     "name": "leaf",
+     "label": "Leaf",
+     "default": 0.3,
+     "min": 0.1,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "fat",
+     "label": "Fat",
+     "default": 0.3,
+     "min": 0.08,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "angle",
+     "label": "Angle",
+     "default": 30.0,
+     "min": 5.0,
+     "max": 80.0,
+     "whole": false
+    },
+    {
+     "name": "open",
+     "label": "Open",
+     "default": 30.0,
+     "min": 0.0,
+     "max": 120.0,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Closed laurel wreath": [
+     12.0,
+     0.3,
+     0.28,
+     30.0,
+     8.0
+    ],
+    "Open laurel wreath": [
+     12.0,
+     0.3,
+     0.28,
+     30.0,
+     50.0
+    ],
+    "Spread laurel wreath": [
+     12.0,
+     0.3,
+     0.28,
+     55.0,
+     30.0
+    ],
+    "Closed olive wreath": [
+     10.0,
+     0.32,
+     0.16,
+     30.0,
+     8.0
+    ],
+    "Open olive wreath": [
+     10.0,
+     0.32,
+     0.16,
+     30.0,
+     50.0
+    ],
+    "Spread olive wreath": [
+     10.0,
+     0.32,
+     0.16,
+     55.0,
+     30.0
+    ],
+    "Closed dense wreath": [
+     20.0,
+     0.26,
+     0.3,
+     30.0,
+     8.0
+    ],
+    "Open dense wreath": [
+     20.0,
+     0.26,
+     0.3,
+     30.0,
+     50.0
+    ],
+    "Spread dense wreath": [
+     20.0,
+     0.26,
+     0.3,
+     55.0,
+     30.0
+    ]
+   },
+   "aspect": 1.0
+  }
+ ]
+}

@@ -1,0 +1,691 @@
+{
+ "name": "Nature",
+ "author": "Kerfwright",
+ "license": "CC0-1.0",
+ "items": [
+  {
+   "kind": "vector",
+   "category": "Leaves",
+   "name": "Leaves",
+   "script": "leaf.rhai",
+   "params": [
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.25,
+     "min": 0.05,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "shape",
+     "label": "Shape",
+     "default": 0.8,
+     "min": 0.4,
+     "max": 2.0,
+     "whole": false
+    },
+    {
+     "name": "curve",
+     "label": "Curve",
+     "default": 0.08,
+     "min": -0.4,
+     "max": 0.4,
+     "whole": false
+    },
+    {
+     "name": "serrate",
+     "label": "Serrate",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "teeth",
+     "label": "Teeth",
+     "default": 8.0,
+     "min": 0.0,
+     "max": 30.0,
+     "whole": true
+    },
+    {
+     "name": "veins",
+     "label": "Veins",
+     "default": 4.0,
+     "min": 0.0,
+     "max": 9.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Plain smooth willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Veined smooth willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.0,
+     0.0,
+     5.0
+    ],
+    "Plain toothed willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.18,
+     14.0,
+     0.0
+    ],
+    "Veined toothed willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.18,
+     14.0,
+     5.0
+    ],
+    "Plain lobed willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.45,
+     4.0,
+     0.0
+    ],
+    "Veined lobed willow leaf": [
+     0.11,
+     0.9,
+     0.1,
+     0.45,
+     4.0,
+     5.0
+    ],
+    "Plain smooth beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Veined smooth beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.0,
+     0.0,
+     5.0
+    ],
+    "Plain toothed beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.18,
+     14.0,
+     0.0
+    ],
+    "Veined toothed beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.18,
+     14.0,
+     5.0
+    ],
+    "Plain lobed beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.45,
+     4.0,
+     0.0
+    ],
+    "Veined lobed beech leaf": [
+     0.26,
+     0.8,
+     0.05,
+     0.45,
+     4.0,
+     5.0
+    ],
+    "Plain smooth round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "Veined smooth round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.0,
+     0.0,
+     5.0
+    ],
+    "Plain toothed round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.18,
+     14.0,
+     0.0
+    ],
+    "Veined toothed round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.18,
+     14.0,
+     5.0
+    ],
+    "Plain lobed round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.45,
+     4.0,
+     0.0
+    ],
+    "Veined lobed round leaf": [
+     0.42,
+     0.75,
+     0.0,
+     0.45,
+     4.0,
+     5.0
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Trees",
+   "name": "Trees",
+   "script": "tree.rhai",
+   "params": [
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": true
+    },
+    {
+     "name": "tiers",
+     "label": "Tiers",
+     "default": 4.0,
+     "min": 2.0,
+     "max": 12.0,
+     "whole": true
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.45,
+     "min": 0.2,
+     "max": 0.9,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Narrow small pine tree": [
+     0.0,
+     3.0,
+     0.32
+    ],
+    "Wide small pine tree": [
+     0.0,
+     3.0,
+     0.5
+    ],
+    "Narrow medium pine tree": [
+     0.0,
+     4.0,
+     0.32
+    ],
+    "Wide medium pine tree": [
+     0.0,
+     4.0,
+     0.5
+    ],
+    "Narrow tall pine tree": [
+     0.0,
+     6.0,
+     0.32
+    ],
+    "Wide tall pine tree": [
+     0.0,
+     6.0,
+     0.5
+    ],
+    "Upright young leafy tree": [
+     1.0,
+     5.0,
+     0.6
+    ],
+    "Spreading young leafy tree": [
+     1.0,
+     5.0,
+     0.95
+    ],
+    "Upright mature leafy tree": [
+     1.0,
+     8.0,
+     0.6
+    ],
+    "Spreading mature leafy tree": [
+     1.0,
+     8.0,
+     0.95
+    ],
+    "Upright old leafy tree": [
+     1.0,
+     11.0,
+     0.6
+    ],
+    "Spreading old leafy tree": [
+     1.0,
+     11.0,
+     0.95
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Flowers",
+   "name": "Flowers",
+   "script": "flower.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 6.0,
+     "min": 3.0,
+     "max": 24.0,
+     "whole": true
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.35,
+     "min": 0.08,
+     "max": 0.7,
+     "whole": false
+    },
+    {
+     "name": "notch",
+     "label": "Notch",
+     "default": 0.2,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": false
+    },
+    {
+     "name": "eye",
+     "label": "Eye",
+     "default": 0.2,
+     "min": 0.05,
+     "max": 0.5,
+     "whole": false
+    },
+    {
+     "name": "stem",
+     "label": "Stem",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 3.0,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Head smooth five-petal flower": [
+     5.0,
+     0.45,
+     0.15,
+     0.2,
+     0.0
+    ],
+    "Stemmed smooth five-petal flower": [
+     5.0,
+     0.45,
+     0.15,
+     0.2,
+     2.4
+    ],
+    "Head notched five-petal flower": [
+     5.0,
+     0.45,
+     0.7,
+     0.18,
+     0.0
+    ],
+    "Stemmed notched five-petal flower": [
+     5.0,
+     0.45,
+     0.7,
+     0.18,
+     2.4
+    ],
+    "Head smooth eight-petal flower": [
+     8.0,
+     0.28,
+     0.15,
+     0.2,
+     0.0
+    ],
+    "Stemmed smooth eight-petal flower": [
+     8.0,
+     0.28,
+     0.15,
+     0.2,
+     2.4
+    ],
+    "Head notched eight-petal flower": [
+     8.0,
+     0.28,
+     0.7,
+     0.18,
+     0.0
+    ],
+    "Stemmed notched eight-petal flower": [
+     8.0,
+     0.28,
+     0.7,
+     0.18,
+     2.4
+    ],
+    "Head smooth daisy flower": [
+     16.0,
+     0.13,
+     0.15,
+     0.2,
+     0.0
+    ],
+    "Stemmed smooth daisy flower": [
+     16.0,
+     0.13,
+     0.15,
+     0.2,
+     2.4
+    ],
+    "Head notched daisy flower": [
+     16.0,
+     0.13,
+     0.7,
+     0.18,
+     0.0
+    ],
+    "Stemmed notched daisy flower": [
+     16.0,
+     0.13,
+     0.7,
+     0.18,
+     2.4
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Butterflies",
+   "name": "Butterflies",
+   "script": "butterfly.rhai",
+   "params": [
+    {
+     "name": "upper",
+     "label": "Upper",
+     "default": 1.0,
+     "min": 0.6,
+     "max": 1.4,
+     "whole": false
+    },
+    {
+     "name": "lower",
+     "label": "Lower",
+     "default": 1.0,
+     "min": 0.5,
+     "max": 1.4,
+     "whole": false
+    },
+    {
+     "name": "spot",
+     "label": "Spot",
+     "default": 0.08,
+     "min": 0.02,
+     "max": 0.14,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Fine-spotted broad butterfly": [
+     1.1,
+     1.0,
+     0.04
+    ],
+    "Bold-spotted broad butterfly": [
+     1.1,
+     1.0,
+     0.1
+    ],
+    "Fine-spotted swift butterfly": [
+     0.8,
+     0.75,
+     0.04
+    ],
+    "Bold-spotted swift butterfly": [
+     0.8,
+     0.75,
+     0.1
+    ],
+    "Fine-spotted long-winged butterfly": [
+     1.0,
+     1.3,
+     0.04
+    ],
+    "Bold-spotted long-winged butterfly": [
+     1.0,
+     1.3,
+     0.1
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Fish",
+   "name": "Fish",
+   "script": "fish.rhai",
+   "params": [
+    {
+     "name": "fat",
+     "label": "Fat",
+     "default": 0.25,
+     "min": 0.1,
+     "max": 0.45,
+     "whole": false
+    },
+    {
+     "name": "tail",
+     "label": "Tail",
+     "default": 0.25,
+     "min": 0.1,
+     "max": 0.45,
+     "whole": false
+    },
+    {
+     "name": "fin",
+     "label": "Fin",
+     "default": 0.08,
+     "min": 0.0,
+     "max": 0.25,
+     "whole": false
+    },
+    {
+     "name": "stripes",
+     "label": "Stripes",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 4.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Plain slim fish": [
+     0.15,
+     0.2,
+     0.05,
+     0.0
+    ],
+    "Striped slim fish": [
+     0.15,
+     0.2,
+     0.05,
+     3.0
+    ],
+    "Plain river fish": [
+     0.24,
+     0.25,
+     0.08,
+     0.0
+    ],
+    "Striped river fish": [
+     0.24,
+     0.25,
+     0.08,
+     3.0
+    ],
+    "Plain reef fish": [
+     0.38,
+     0.3,
+     0.16,
+     0.0
+    ],
+    "Striped reef fish": [
+     0.38,
+     0.3,
+     0.16,
+     3.0
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Landscapes",
+   "name": "Landscapes",
+   "script": "scene.rhai",
+   "params": [
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": true
+    },
+    {
+     "name": "n",
+     "label": "N",
+     "default": 3.0,
+     "min": 1.0,
+     "max": 8.0,
+     "whole": true
+    },
+    {
+     "name": "height",
+     "label": "Height",
+     "default": 0.45,
+     "min": 0.1,
+     "max": 0.9,
+     "whole": false
+    },
+    {
+     "name": "steep",
+     "label": "Steep",
+     "default": 1.5,
+     "min": 0.6,
+     "max": 4.0,
+     "whole": false
+    },
+    {
+     "name": "sun",
+     "label": "Sun",
+     "default": 0.3,
+     "min": -0.6,
+     "max": 0.6,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Morning two peaks scene": [
+     0.0,
+     2.0,
+     0.45,
+     1.6,
+     -0.4
+    ],
+    "Evening two peaks scene": [
+     0.0,
+     2.0,
+     0.45,
+     1.6,
+     0.4
+    ],
+    "Morning mountain range scene": [
+     0.0,
+     4.0,
+     0.42,
+     1.6,
+     -0.4
+    ],
+    "Evening mountain range scene": [
+     0.0,
+     4.0,
+     0.42,
+     1.6,
+     0.4
+    ],
+    "Morning calm sea scene": [
+     1.0,
+     3.0,
+     0.35,
+     1.6,
+     -0.4
+    ],
+    "Evening calm sea scene": [
+     1.0,
+     3.0,
+     0.35,
+     1.6,
+     0.4
+    ],
+    "Morning rolling sea scene": [
+     1.0,
+     2.0,
+     0.7,
+     1.6,
+     -0.4
+    ],
+    "Evening rolling sea scene": [
+     1.0,
+     2.0,
+     0.7,
+     1.6,
+     0.4
+    ]
+   },
+   "aspect": 1.0
+  }
+ ]
+}

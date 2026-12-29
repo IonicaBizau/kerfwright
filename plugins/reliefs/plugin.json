@@ -1,0 +1,681 @@
+{
+ "name": "Reliefs",
+ "author": "Kerfwright",
+ "license": "CC0-1.0",
+ "items": [
+  {
+   "kind": "heightmap",
+   "category": "Medallions",
+   "name": "Medallions",
+   "script": "medallion.rhai",
+   "params": [
+    {
+     "name": "n",
+     "label": "N",
+     "default": 8.0,
+     "min": 3.0,
+     "max": 40.0,
+     "whole": true
+    },
+    {
+     "name": "reach",
+     "label": "Reach",
+     "default": 0.85,
+     "min": 0.3,
+     "max": 0.98,
+     "whole": false
+    },
+    {
+     "name": "cut",
+     "label": "Cut",
+     "default": 0.3,
+     "min": 0.0,
+     "max": 0.8,
+     "whole": false
+    },
+    {
+     "name": "sharp",
+     "label": "Sharp",
+     "default": 1.0,
+     "min": 0.2,
+     "max": 4.0,
+     "whole": false
+    },
+    {
+     "name": "twist",
+     "label": "Twist",
+     "default": 0.0,
+     "min": -4.0,
+     "max": 4.0,
+     "whole": false
+    },
+    {
+     "name": "hub",
+     "label": "Hub",
+     "default": 0.2,
+     "min": 0.0,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "rim",
+     "label": "Rim",
+     "default": 0.06,
+     "min": 0.0,
+     "max": 0.15,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Soft 6-fold medallion": [
+     6.0,
+     0.82,
+     0.25,
+     0.8,
+     0.0,
+     0.2,
+     0.06
+    ],
+    "Swirled 6-fold medallion": [
+     6.0,
+     0.85,
+     0.3,
+     1.0,
+     1.6,
+     0.18,
+     0.06
+    ],
+    "Pointed 6-fold medallion": [
+     6.0,
+     0.95,
+     0.6,
+     1.6,
+     0.0,
+     0.16,
+     0.0
+    ],
+    "Fluted 6-fold medallion": [
+     6.0,
+     0.84,
+     0.04,
+     0.7,
+     0.0,
+     0.3,
+     0.07
+    ],
+    "Soft 8-fold medallion": [
+     8.0,
+     0.82,
+     0.25,
+     0.8,
+     0.0,
+     0.2,
+     0.06
+    ],
+    "Swirled 8-fold medallion": [
+     8.0,
+     0.85,
+     0.3,
+     1.0,
+     1.6,
+     0.18,
+     0.06
+    ],
+    "Pointed 8-fold medallion": [
+     8.0,
+     0.95,
+     0.6,
+     1.6,
+     0.0,
+     0.16,
+     0.0
+    ],
+    "Fluted 8-fold medallion": [
+     8.0,
+     0.84,
+     0.04,
+     0.7,
+     0.0,
+     0.3,
+     0.07
+    ],
+    "Soft 12-fold medallion": [
+     12.0,
+     0.82,
+     0.25,
+     0.8,
+     0.0,
+     0.2,
+     0.06
+    ],
+    "Swirled 12-fold medallion": [
+     12.0,
+     0.85,
+     0.3,
+     1.0,
+     1.6,
+     0.18,
+     0.06
+    ],
+    "Pointed 12-fold medallion": [
+     12.0,
+     0.95,
+     0.6,
+     1.6,
+     0.0,
+     0.16,
+     0.0
+    ],
+    "Fluted 12-fold medallion": [
+     12.0,
+     0.84,
+     0.04,
+     0.7,
+     0.0,
+     0.3,
+     0.07
+    ],
+    "Soft 20-fold medallion": [
+     20.0,
+     0.82,
+     0.25,
+     0.8,
+     0.0,
+     0.2,
+     0.06
+    ],
+    "Swirled 20-fold medallion": [
+     20.0,
+     0.85,
+     0.3,
+     1.0,
+     1.6,
+     0.18,
+     0.06
+    ],
+    "Pointed 20-fold medallion": [
+     20.0,
+     0.95,
+     0.6,
+     1.6,
+     0.0,
+     0.16,
+     0.0
+    ],
+    "Fluted 20-fold medallion": [
+     20.0,
+     0.84,
+     0.04,
+     0.7,
+     0.0,
+     0.3,
+     0.07
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "heightmap",
+   "category": "Textures",
+   "name": "Textures",
+   "script": "texture.rhai",
+   "params": [
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 8.0,
+     "whole": true
+    },
+    {
+     "name": "scale",
+     "label": "Scale",
+     "default": 8.0,
+     "min": 1.0,
+     "max": 40.0,
+     "whole": false
+    },
+    {
+     "name": "stretch",
+     "label": "Stretch",
+     "default": 1.0,
+     "min": 0.05,
+     "max": 4.0,
+     "whole": false
+    },
+    {
+     "name": "warp",
+     "label": "Warp",
+     "default": 0.5,
+     "min": 0.0,
+     "max": 2.0,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Large wood grain texture": [
+     0.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium wood grain texture": [
+     0.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small wood grain texture": [
+     0.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large basket weave texture": [
+     1.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium basket weave texture": [
+     1.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small basket weave texture": [
+     1.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large brick texture": [
+     2.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium brick texture": [
+     2.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small brick texture": [
+     2.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large hammered texture": [
+     3.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium hammered texture": [
+     3.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small hammered texture": [
+     3.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large ripple texture": [
+     4.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium ripple texture": [
+     4.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small ripple texture": [
+     4.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large quilted texture": [
+     5.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium quilted texture": [
+     5.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small quilted texture": [
+     5.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large fish scale texture": [
+     6.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium fish scale texture": [
+     6.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small fish scale texture": [
+     6.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large stone texture": [
+     7.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium stone texture": [
+     7.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small stone texture": [
+     7.0,
+     14.0,
+     1.0,
+     0.6
+    ],
+    "Large ridged texture": [
+     8.0,
+     4.0,
+     1.0,
+     0.5
+    ],
+    "Medium ridged texture": [
+     8.0,
+     8.0,
+     1.0,
+     0.5
+    ],
+    "Small ridged texture": [
+     8.0,
+     14.0,
+     1.0,
+     0.6
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "heightmap",
+   "category": "Panels",
+   "name": "Panels",
+   "script": "panel.rhai",
+   "params": [
+    {
+     "name": "ratio",
+     "label": "Ratio",
+     "default": 0.65,
+     "min": 0.2,
+     "max": 1.0,
+     "whole": false
+    },
+    {
+     "name": "round",
+     "label": "Round",
+     "default": 0.1,
+     "min": 0.01,
+     "max": 0.5,
+     "whole": false
+    },
+    {
+     "name": "edge",
+     "label": "Edge",
+     "default": 0.2,
+     "min": 0.02,
+     "max": 0.6,
+     "whole": false
+    },
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 4.0,
+     "whole": true
+    }
+   ],
+   "presets": {
+    "Pillow crisp wide panel": [
+     0.6,
+     0.03,
+     0.3,
+     0.0
+    ],
+    "Raised crisp wide panel": [
+     0.6,
+     0.03,
+     0.25,
+     1.0
+    ],
+    "Tray crisp wide panel": [
+     0.6,
+     0.03,
+     0.16,
+     2.0
+    ],
+    "Beaded crisp wide panel": [
+     0.6,
+     0.03,
+     0.2,
+     3.0
+    ],
+    "Tiered crisp wide panel": [
+     0.6,
+     0.03,
+     0.18,
+     4.0
+    ],
+    "Pillow rounded wide panel": [
+     0.6,
+     0.25,
+     0.3,
+     0.0
+    ],
+    "Raised rounded wide panel": [
+     0.6,
+     0.25,
+     0.25,
+     1.0
+    ],
+    "Tray rounded wide panel": [
+     0.6,
+     0.25,
+     0.16,
+     2.0
+    ],
+    "Beaded rounded wide panel": [
+     0.6,
+     0.25,
+     0.2,
+     3.0
+    ],
+    "Tiered rounded wide panel": [
+     0.6,
+     0.25,
+     0.18,
+     4.0
+    ],
+    "Pillow crisp square panel": [
+     1.0,
+     0.03,
+     0.3,
+     0.0
+    ],
+    "Raised crisp square panel": [
+     1.0,
+     0.03,
+     0.25,
+     1.0
+    ],
+    "Tray crisp square panel": [
+     1.0,
+     0.03,
+     0.16,
+     2.0
+    ],
+    "Beaded crisp square panel": [
+     1.0,
+     0.03,
+     0.2,
+     3.0
+    ],
+    "Tiered crisp square panel": [
+     1.0,
+     0.03,
+     0.18,
+     4.0
+    ],
+    "Pillow rounded square panel": [
+     1.0,
+     0.25,
+     0.3,
+     0.0
+    ],
+    "Raised rounded square panel": [
+     1.0,
+     0.25,
+     0.25,
+     1.0
+    ],
+    "Tray rounded square panel": [
+     1.0,
+     0.25,
+     0.16,
+     2.0
+    ],
+    "Beaded rounded square panel": [
+     1.0,
+     0.25,
+     0.2,
+     3.0
+    ],
+    "Tiered rounded square panel": [
+     1.0,
+     0.25,
+     0.18,
+     4.0
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "heightmap",
+   "category": "Organic forms",
+   "name": "Organic forms",
+   "script": "organic.rhai",
+   "params": [
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 5.0,
+     "whole": true
+    },
+    {
+     "name": "n",
+     "label": "N",
+     "default": 8.0,
+     "min": 1.0,
+     "max": 40.0,
+     "whole": true
+    },
+    {
+     "name": "bend",
+     "label": "Bend",
+     "default": 0.2,
+     "min": 0.0,
+     "max": 1.0,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Broad-ribbed shell form": [
+     0.0,
+     7.0,
+     0.0
+    ],
+    "Fine-ribbed shell form": [
+     0.0,
+     13.0,
+     0.0
+    ],
+    "Straight leaf form": [
+     1.0,
+     8.0,
+     0.0
+    ],
+    "Curved leaf form": [
+     1.0,
+     9.0,
+     0.3
+    ],
+    "Loose bloom form": [
+     2.0,
+     5.0,
+     0.2
+    ],
+    "Full bloom form": [
+     2.0,
+     9.0,
+     0.2
+    ],
+    "Smooth spiral shell form": [
+     3.0,
+     0.0,
+     0.0
+    ],
+    "Chambered spiral shell form": [
+     3.0,
+     24.0,
+     0.0
+    ],
+    "Gentle mountain form": [
+     4.0,
+     4.0,
+     0.0
+    ],
+    "Rugged mountain form": [
+     4.0,
+     8.0,
+     0.0
+    ],
+    "Shallow gourd form": [
+     5.0,
+     8.0,
+     0.4
+    ],
+    "Deep gourd form": [
+     5.0,
+     12.0,
+     0.9
+    ]
+   },
+   "aspect": 1.0
+  }
+ ]
+}

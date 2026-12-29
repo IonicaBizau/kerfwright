@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Kerfwright
+Comment=Design and toolpaths for CNC routers
+Exec=kerfwright %f
+Categories=Graphics;Engineering;

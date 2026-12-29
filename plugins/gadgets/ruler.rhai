@@ -1,0 +1,1 @@
+fn run(a, selection, job) { let p = pen(); let n = (a.length / a.step).floor().to_int(); for i in 0..=n { let h = if i % 10 == 0 { a.tick } else if i % 5 == 0 { a.tick * 0.75 } else { a.tick * 0.5 }; p.move_to(10.0 + i * a.step, 10.0); p.line_to(10.0 + i * a.step, 10.0 + h); } p }

@@ -1,0 +1,385 @@
+use crate::{library::Shelf, panels::Form, theme::{self, Tool}, view3d::View3d};
+use eframe::egui::{self, Key, Modifiers};
+use kerf_core::{cam::{self, Move}, doc::*, geom::{self, Contour}, inlay, io, kurbo::{Affine, Point, Rect, Vec2}, nest, post, relief::*, text::{self, TextSpec}};
+use std::{path::PathBuf, sync::{Arc, mpsc}};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stage { Draw, Relief, Toolpaths, Preview }
+#[derive(Default)]
+pub struct Start { pub file: Option<PathBuf>, pub demo: bool, pub stage: Option<String>, pub shot: Option<PathBuf> }
+#[derive(Clone, Copy, PartialEq)]
+pub enum After { New, Open, Quit }
+#[derive(PartialEq)]
+pub enum Dialog { None, Job, Tools, Export, About, Array, Offset, Nest, Inlay, Unsaved(After) }
+pub struct NestForm { pub gap: f64, pub margin: f64, pub turns: u32, pub copies: u32 }
+pub struct InlayForm { pub v: bool, pub separate: bool, pub depth: f64, pub gap: f64, pub glue: f64, pub saw: f64, pub mill: usize, pub bit: usize, pub clear: bool }
+type Layout = Vec<Option<Affine>>;
+/// A nesting run: the revision it started from, its parts as shape ids, and the result.
+struct Nesting { rev: u64, parts: Vec<Vec<u64>>, rx: mpsc::Receiver<Layout> }
+struct Batch { rev: u64, rx: mpsc::Receiver<(usize, anyhow::Result<Vec<Move>>)>, left: usize }
+
+pub struct App {
+    pub doc: Document, pub base: Document, pub undo: Vec<Document>, pub redo: Vec<Document>, pub rev: u64, base_rev: u64, saved_rev: u64,
+    pub path: Option<PathBuf>, pub sel: Vec<u64>, pub stage: Stage, pub tool: Tool, pub layer: usize,
+    pub status: (String, bool), pub dialog: Dialog, pub shelf: Shelf, pub form: Form, pub view: View3d,
+    pub pan: egui::Vec2, pub canvas_centre: egui::Pos2, pub zoom: f32, pub fit: bool, pub snap: bool, pub drag: crate::canvas::Drag, pub draft: Vec<Point>,
+    pub cache: (u64, Vec<(u64, Vec<Contour>)>), pub text: TextSpec, pub fonts: Vec<String>, pub sides: usize, pub inner: f64, pub corner: f64,
+    pub array: (u32, u32, f64, f64), pub offset: f64, pub post: usize, clip: Vec<Shape>, batch: Option<Batch>, nesting: Option<Nesting>, pub nest: NestForm, pub inlay: InlayForm, quitting: bool, title: String,
+    shot: Option<(PathBuf, u32)>,
+}
+
+pub fn config_dir() -> Option<PathBuf> { dirs::config_dir().map(|d| d.join("Kerfwright")) }
+fn new_doc() -> Document {
+    let mut d = Document::default();
+    if let Some(t) = config_dir().and_then(|c| std::fs::read(c.join("tools.json")).ok()).and_then(|b| serde_json::from_slice::<Vec<_>>(&b).ok()) { if !t.is_empty() { d.tools = t } }
+    d
+}
+
+impl App {
+    pub fn new(ctx: &egui::Context, start: Start) -> Self {
+        theme::apply(ctx);
+        let doc = new_doc();
+        let fonts = text::families();
+        let family = ["Arial", "Helvetica", "DejaVu Sans", "Liberation Sans"].iter().find(|f| fonts.iter().any(|g| g == *f)).map(|s| s.to_string()).or(fonts.first().cloned()).unwrap_or_default();
+        let mut a = App {
+            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], stage: Stage::Draw, tool: Tool::Select, layer: 0,
+            status: ("Ready".into(), false), dialog: Dialog::None, shelf: Shelf::new(), form: Form::default(), view: View3d::default(), pan: egui::Vec2::ZERO, canvas_centre: egui::Pos2::ZERO, zoom: 2.0, fit: true, snap: true,
+            drag: Default::default(), draft: vec![], cache: (0, vec![]), text: TextSpec { text: "Text".into(), family, size: 30.0, bold: false, spacing: 0.0, placement: Affine::IDENTITY.as_coeffs() }, fonts,
+            sides: 6, inner: 0.45, corner: 0.0, array: (3, 2, 50.0, 50.0), offset: 5.0, post: 0, clip: vec![], batch: None, nesting: None, nest: NestForm { gap: 8.0, margin: 8.0, turns: 4, copies: 1 }, inlay: InlayForm { v: true, separate: false, depth: 4.0, gap: 0.1, glue: 0.5, saw: 1.5, mill: 1, bit: 5, clear: true }, quitting: false, title: String::new(), shot: start.shot.map(|p| (p, 0)),
+        };
+        if start.demo { a.demo() }
+        if let Some(f) = start.file { a.load(f) }
+        match start.stage.as_deref() { Some("relief") => a.stage = Stage::Relief, Some("toolpaths") => a.stage = Stage::Toolpaths, Some("preview") => { a.stage = Stage::Preview; a.view.finish_when_ready = true } _ => {} }
+        a
+    }
+    pub fn say(&mut self, s: impl Into<String>) { self.status = (s.into(), false) }
+    pub fn fail(&mut self, e: impl std::fmt::Display) { self.status = (e.to_string(), true) }
+    /// Records a change. `cuts` marks toolpaths out of date.
+    pub fn touch(&mut self, cuts: bool) {
+        self.rev += 1;
+        if cuts { self.doc.toolpaths.iter_mut().for_each(|t| t.stale = true); self.view.reset() }
+    }
+    pub fn dirty(&self) -> bool { self.rev != self.saved_rev }
+    fn step(&mut self, back: bool) {
+        self.commit();
+        let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        let Some(d) = from.pop() else { return };
+        to.push(std::mem::replace(&mut self.doc, d));
+        self.rev += 1;
+        self.base = self.doc.clone();
+        self.base_rev = self.rev;
+        self.sel.retain(|i| self.doc.shape(*i).is_some());
+        self.layer = self.layer.min(self.doc.layers.len() - 1);
+        self.form.editing = None;
+        self.view.reset();
+    }
+    fn commit(&mut self) {
+        if self.rev == self.base_rev { return }
+        self.undo.push(std::mem::replace(&mut self.base, self.doc.clone()));
+        if self.undo.len() > 100 { self.undo.remove(0); }
+        self.redo.clear();
+        self.base_rev = self.rev;
+    }
+    fn replace(&mut self, d: Document, path: Option<PathBuf>) {
+        self.doc = d; self.path = path; self.undo.clear(); self.redo.clear(); self.rev += 1; self.base = self.doc.clone(); self.base_rev = self.rev; self.saved_rev = self.rev;
+        self.sel.clear(); self.layer = 0; self.fit = true; self.view = View3d::default(); self.form = Form::default(); self.batch = None; self.draft.clear();
+    }
+    fn load(&mut self, p: PathBuf) {
+        match Document::load(&p) { Ok(d) => { self.replace(d, Some(p)); self.say("Opened. Toolpaths are being recalculated."); self.recalculate() } Err(e) => self.fail(format!("Could not open the file: {e:#}")) }
+    }
+    pub fn save(&mut self, ask: bool) -> bool {
+        let p = match &self.path { Some(p) if !ask => p.clone(), _ => { let Some(p) = rfd::FileDialog::new().add_filter("Kerfwright project", &["kerf"]).set_file_name("Untitled.kerf").save_file() else { return false }; p } };
+        match self.doc.save(&p) { Ok(()) => { self.say(format!("Saved {}", p.display())); self.path = Some(p); self.saved_rev = self.rev; true } Err(e) => { self.fail(format!("Could not save: {e:#}")); false } }
+    }
+    pub fn guard(&mut self, a: After) { if self.dirty() { self.dialog = Dialog::Unsaved(a) } else { self.proceed(a) } }
+    pub fn proceed(&mut self, a: After) {
+        self.dialog = Dialog::None;
+        match a {
+            After::New => { self.replace(new_doc(), None); self.dialog = Dialog::Job }
+            After::Open => if let Some(p) = rfd::FileDialog::new().add_filter("Kerfwright project", &["kerf"]).pick_file() { self.load(p) },
+            After::Quit => self.quitting = true,
+        }
+    }
+    pub fn import(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("Vectors, pictures and models", &["svg", "dxf", "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "stl"]).pick_file() else { return };
+        let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
+        let e = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        let r = match e.as_str() {
+            "svg" | "dxf" => (if e == "svg" { io::import_svg(&p) } else { io::import_dxf(&p) }).map(|v| { let n = v.len(); self.sel = v.into_iter().map(|b| self.doc.add(&name, b, self.layer)).collect(); self.stage = Stage::Draw; format!("Imported {n} vectors.") }),
+            "stl" => io::import_stl(&p).map(|(r, s)| { self.add_relief(&name, r, Some(s)); "Imported the model as a relief.".into() }),
+            _ => io::import_image(&p).map(|r| { self.add_relief(&name, r, None); "Imported the picture as a relief. White is high.".into() }),
+        };
+        match r { Ok(s) => { self.touch(true); self.say(s) } Err(e) => self.fail(format!("Import failed: {e:#}")) }
+    }
+    pub fn add_relief(&mut self, name: &str, data: Raster, size: Option<[f64; 3]>) {
+        let j = &self.doc.job;
+        let a = data.w as f64 / data.h as f64;
+        let (w, h) = size.map(|s| (s[0], s[1])).unwrap_or_else(|| { let w = (j.width * 0.8).min(j.height * 0.8 * a); (w, w / a) });
+        let height = size.map_or(self.doc.relief.plane, |s| s[2]).min(j.thickness);
+        let source = Source::Image { data: Arc::new(data), x: (j.width - w) / 2.0, y: (j.height - h) / 2.0, w, h, invert: false };
+        self.doc.relief.parts.push(Component { name: name.into(), source, height, base: 0.0, combine: Combine::Highest, visible: true });
+        self.stage = Stage::Relief;
+        self.touch(true);
+    }
+    pub fn export_vectors(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).add_filter("DXF", &["dxf"]).set_file_name("drawing.svg").save_file() else { return };
+        let v: Vec<_> = self.doc.shapes.iter().filter(|s| self.sel.is_empty() || self.sel.contains(&s.id)).map(|s| s.path.clone()).collect();
+        let r = if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dxf")) { io::export_dxf(&p, &v) } else { io::export_svg(&p, self.doc.job.width, self.doc.job.height, &v) };
+        match r { Ok(()) => self.say(format!("Exported {} vectors.", v.len())), Err(e) => self.fail(format!("Export failed: {e:#}")) }
+    }
+    pub fn export_relief(&mut self) {
+        let Some(f) = surface(&self.doc) else { return self.fail("There is no relief to export.") };
+        let Some(p) = rfd::FileDialog::new().add_filter("STL", &["stl"]).set_file_name("relief.stl").save_file() else { return };
+        match io::export_stl(&p, &f) { Ok(()) => self.say("Exported the relief."), Err(e) => self.fail(format!("Export failed: {e:#}")) }
+    }
+    pub fn export_gcode(&mut self) {
+        let post = &post::POSTS[self.post];
+        let v: Vec<_> = self.doc.toolpaths.iter().filter(|t| t.visible).collect();
+        match post::gcode(&self.doc, &v, post) {
+            Err(e) => self.fail(e),
+            Ok(g) => if let Some(p) = rfd::FileDialog::new().add_filter("G-code", &[post.ext]).set_file_name(format!("job.{}", post.ext)).save_file() {
+                match std::fs::write(&p, g) { Ok(()) => { self.say(format!("Exported {}", p.display())); self.dialog = Dialog::None } Err(e) => self.fail(format!("Export failed: {e}")) }
+            },
+        }
+    }
+    pub fn recalculate(&mut self) {
+        let todo: Vec<usize> = (0..self.doc.toolpaths.len()).filter(|i| self.doc.toolpaths[*i].stale).collect();
+        if todo.is_empty() { return }
+        let (tx, rx) = mpsc::channel();
+        self.batch = Some(Batch { rev: self.rev, rx, left: todo.len() });
+        let doc = self.doc.clone();
+        std::thread::spawn(move || for i in todo { let t = &doc.toolpaths[i]; if tx.send((i, cam::calculate(&doc, &t.op, t.tool, &t.sources))).is_err() { return } });
+    }
+    pub fn busy(&self) -> bool { self.batch.is_some() || self.nesting.is_some() }
+    fn poll(&mut self, ctx: &egui::Context) {
+        let Some(mut b) = self.batch.take() else { return };
+        while let Ok((i, r)) = b.rx.try_recv() {
+            b.left -= 1;
+            // Results for a drawing that has since changed are dropped.
+            if b.rev != self.rev { continue }
+            // Save the undo step first, or the result would replace the state before the edit.
+            self.commit();
+            match r {
+                Ok(m) => { let t = &mut self.doc.toolpaths[i]; t.moves = Arc::new(m); t.stale = false; self.base = self.doc.clone(); let n = self.doc.toolpaths[i].name.clone(); self.say(format!("Calculated {n}.")); self.view.reset() }
+                Err(e) => { let n = self.doc.toolpaths[i].name.clone(); self.fail(format!("{n}: {e:#}")) }
+            }
+        }
+        if b.left > 0 { self.batch = Some(b); ctx.request_repaint_after(std::time::Duration::from_millis(50)) }
+    }
+
+    pub fn contours(&mut self) -> &[(u64, Vec<Contour>)] {
+        if self.cache.0 != self.rev { self.cache = (self.rev, self.doc.shapes.iter().map(|s| (s.id, s.contours())).collect()) }
+        &self.cache.1
+    }
+    pub fn bounds(&self) -> Option<Rect> { self.doc.bounds(&self.sel) }
+    pub fn transform(&mut self, a: Affine) {
+        if self.sel.is_empty() { return }
+        for s in &mut self.doc.shapes { if self.sel.contains(&s.id) { s.transform(a) } }
+        self.touch(true);
+    }
+    pub fn about_centre(&mut self, a: Affine) { if let Some(b) = self.bounds() { let c = b.center().to_vec2(); self.transform(Affine::translate(c) * a * Affine::translate(-c)) } }
+    /// Aligns to the stock for one shape, or to the selection's bounds for several.
+    pub fn align(&mut self, x: Option<f64>, y: Option<f64>) {
+        let Some(all) = self.bounds() else { return };
+        let to = if self.sel.len() == 1 { Rect::new(0.0, 0.0, self.doc.job.width, self.doc.job.height) } else { all };
+        for s in &mut self.doc.shapes { if self.sel.contains(&s.id) {
+            let b = s.bounds();
+            let d = |k: Option<f64>, a0: f64, a1: f64, b0: f64, b1: f64| k.map_or(0.0, |k| a0 + (a1 - a0) * k - (b0 + (b1 - b0) * k));
+            s.transform(Affine::translate((d(x, to.x0, to.x1, b.x0, b.x1), d(y, to.y0, to.y1, b.y0, b.y1))));
+        } }
+        self.touch(true);
+    }
+    pub fn delete(&mut self) { if self.sel.is_empty() { return } let s = std::mem::take(&mut self.sel); self.doc.shapes.retain(|x| !s.contains(&x.id)); self.touch(true) }
+    pub fn picked(&self) -> Vec<Shape> { self.doc.shapes.iter().filter(|s| self.sel.contains(&s.id)).cloned().collect() }
+    pub fn insert(&mut self, v: Vec<Shape>, by: Vec2) {
+        if v.is_empty() { return }
+        self.sel.clear();
+        for mut s in v { s.id = self.doc.next_id; self.doc.next_id += 1; s.layer = s.layer.min(self.doc.layers.len() - 1); s.transform(Affine::translate(by)); self.sel.push(s.id); self.doc.shapes.push(s) }
+        self.touch(true);
+    }
+    pub fn boolean(&mut self, op: geom::Bool) {
+        let v: Vec<Vec<Contour>> = self.picked().iter().map(|s| s.contours()).collect();
+        if v.len() < 2 { return self.fail("Select two or more closed vectors.") }
+        let r = geom::rings(&geom::boolean(&v, op));
+        if r.is_empty() { return self.fail("Nothing would be left.") }
+        self.delete();
+        self.sel = vec![self.doc.add("Combined", geom::to_path(&r), self.layer)];
+        self.touch(true);
+    }
+    pub fn offset_selection(&mut self) {
+        let r = geom::rings(&geom::offset(&geom::region(&self.doc.contours(&self.sel)), self.offset));
+        if r.is_empty() { return self.fail("Select closed vectors that are large enough for this offset.") }
+        self.sel = vec![self.doc.add("Offset", geom::to_path(&r), self.layer)];
+        self.touch(true);
+        self.dialog = Dialog::None;
+    }
+    pub fn join_selection(&mut self) {
+        let v = self.doc.contours(&self.sel);
+        if v.is_empty() { return self.fail("Select open vectors to join.") }
+        let before = v.len();
+        let j = geom::join(v, 0.1);
+        self.delete();
+        let s: Vec<u64> = j.iter().map(|c| self.doc.add("Joined", geom::to_path(std::slice::from_ref(c)), self.layer)).collect();
+        self.say(format!("Joined {before} vectors into {}.", s.len()));
+        self.sel = s;
+        self.touch(true);
+    }
+    /// Works out the layout in the background; `poll_nesting` applies it.
+    pub fn start_nesting(&mut self) {
+        let ids = if self.sel.is_empty() { self.select_all(); self.sel.clone() } else { self.sel.clone() };
+        let shapes: Vec<(u64, Vec<Contour>)> = self.doc.shapes.iter().filter(|s| ids.contains(&s.id)).map(|s| (s.id, s.contours())).collect();
+        if !shapes.iter().any(|s| s.1.iter().any(|c| c.closed)) { return self.fail("Nesting needs closed vectors.") }
+        let outlines: Vec<Vec<Contour>> = shapes.iter().map(|s| s.1.clone()).collect();
+        let groups = nest::group(&outlines);
+        let copies = self.nest.copies.max(1) as usize;
+        let (mut parts, mut work) = (vec![], vec![]);
+        for g in &groups { for _ in 0..copies { parts.push(g.iter().map(|i| shapes[*i].0).collect()); work.push(g.iter().flat_map(|i| outlines[*i].clone()).collect::<Vec<_>>()) } }
+        let o = nest::Options { width: self.doc.job.width, height: self.doc.job.height, gap: self.nest.gap, margin: self.nest.margin, turns: self.nest.turns };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || { let _ = tx.send(nest::nest(&work, &o)); });
+        self.nesting = Some(Nesting { rev: self.rev, parts, rx });
+        self.dialog = Dialog::None;
+        self.say("Nesting...");
+    }
+    fn poll_nesting(&mut self, ctx: &egui::Context) {
+        let Some(n) = self.nesting.take() else { return };
+        let layout = match n.rx.try_recv() {
+            Ok(l) => l,
+            Err(mpsc::TryRecvError::Empty) => { self.nesting = Some(n); ctx.request_repaint_after(std::time::Duration::from_millis(50)); return }
+            Err(_) => return self.fail("Nesting stopped unexpectedly. Nothing was moved."),
+        };
+        if n.rev != self.rev { return self.fail("The drawing changed while nesting, so nothing was moved. Run it again.") }
+        let total = layout.len();
+        let mut seen = std::collections::HashSet::new();
+        let (mut placed, mut sel) = (0, vec![]);
+        // Copies are made from the originals before those move.
+        let source = self.doc.shapes.clone();
+        for (ids, at) in n.parts.iter().zip(layout) {
+            let Some(a) = at else { continue };
+            placed += 1;
+            let first = seen.insert(ids[0]);
+            for id in ids {
+                if first { self.doc.shape_mut(*id).unwrap().transform(a); sel.push(*id); continue }
+                let mut s = source.iter().find(|s| s.id == *id).unwrap().clone();
+                s.id = self.doc.next_id;
+                self.doc.next_id += 1;
+                s.transform(a);
+                sel.push(s.id);
+                // A copy is cut by the same toolpaths as its original.
+                for t in &mut self.doc.toolpaths { if t.sources.contains(id) { t.sources.push(s.id) } }
+                self.doc.shapes.push(s);
+            }
+        }
+        if placed > 0 { self.sel = sel; self.touch(true) }
+        if placed == total { self.say(format!("Nested {placed} parts.")) } else { self.fail(format!("Nested {placed} of {total} parts. The other {} did not fit; originals that did not fit were left where they were.", total - placed)) }
+    }
+    pub fn make_inlay(&mut self) {
+        let f = &self.inlay;
+        let kind = if f.v { inlay::Kind::V { depth: f.depth, glue: f.glue, saw: f.saw, tool: f.bit, clear: f.clear.then_some(f.mill) } } else { inlay::Kind::Straight { depth: f.depth, gap: f.gap, tool: f.mill } };
+        let separate = f.separate;
+        let mut d = self.doc.clone();
+        let (report, plug) = match inlay::create(&mut d, &self.sel, &kind, separate) { Ok(r) => r, Err(e) => return self.fail(format!("{e:#}")) };
+        if let Some(plug) = plug {
+            let Some(p) = rfd::FileDialog::new().set_title("Save the plug project").add_filter("Kerfwright project", &["kerf"]).set_file_name("Inlay plug.kerf").save_file() else { return };
+            if self.path.as_ref() == Some(&p) { return self.fail("Choose a different file: that one is the project you are working on.") }
+            if let Err(e) = plug.save(&p) { return self.fail(format!("Could not save the plug: {e:#}")) }
+        }
+        self.doc = d;
+        self.touch(false);
+        self.view.reset();
+        self.dialog = Dialog::None;
+        self.stage = Stage::Toolpaths;
+        if !report.new.is_empty() { self.sel = report.new }
+        self.recalculate();
+        self.say(if report.lost > 0.002 { format!("Inlay created. Corners were rounded to suit the cutter, removing {:.1}% of the design.", report.lost * 100.0) } else { "Inlay created.".into() });
+    }
+    pub fn make_array(&mut self) {
+        let (nx, ny, dx, dy) = self.array;
+        let src = self.picked();
+        if src.is_empty() { return self.fail("Select something to copy.") }
+        let mut all = self.sel.clone();
+        for y in 0..ny { for x in 0..nx { if x + y > 0 { self.insert(src.clone(), Vec2::new(x as f64 * dx, y as f64 * dy)); all.extend(self.sel.clone()) } } }
+        self.sel = all;
+        self.dialog = Dialog::None;
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
+        let (c, cs) = (Modifiers::COMMAND, Modifiers::COMMAND | Modifiers::SHIFT);
+        if hit(cs, Key::S) { self.save(true); }
+        if hit(c, Key::S) { self.save(false); }
+        if hit(c, Key::O) { self.guard(After::Open) }
+        if hit(c, Key::N) { self.guard(After::New) }
+        if ctx.egui_wants_keyboard_input() || self.dialog != Dialog::None { return }
+        if hit(cs, Key::Z) || hit(c, Key::Y) { self.step(false) }
+        if hit(c, Key::Z) { self.step(true) }
+        if hit(c, Key::I) { self.import() }
+        if hit(c, Key::A) { self.select_all() }
+        if hit(c, Key::D) { self.insert(self.picked(), Vec2::new(5.0, 5.0)) }
+        let ev = ctx.input(|i| i.events.clone());
+        for e in ev { match e { egui::Event::Copy => self.clip = self.picked(), egui::Event::Cut => { self.clip = self.picked(); self.delete() } egui::Event::Paste(_) => self.insert(self.clip.clone(), Vec2::new(5.0, 5.0)), _ => {} } }
+        if self.stage == Stage::Preview { return }
+        if hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace) { self.delete() }
+        if hit(Modifiers::NONE, Key::F) { self.fit = true }
+        for (t, _, k) in Tool::ALL { if hit(Modifiers::NONE, k) { self.tool = t; self.draft.clear(); self.stage = Stage::Draw } }
+        for (k, d) in [(Key::ArrowLeft, (-1.0, 0.0)), (Key::ArrowRight, (1.0, 0.0)), (Key::ArrowUp, (0.0, 1.0)), (Key::ArrowDown, (0.0, -1.0))] { if hit(Modifiers::NONE, k) { self.transform(Affine::translate(d)) } }
+    }
+    pub fn select_all(&mut self) { self.sel = self.doc.shapes.iter().filter(|s| self.doc.layers[s.layer].visible && !self.doc.layers[s.layer].locked).map(|s| s.id).collect() }
+    pub fn undo_step(&mut self, back: bool) { self.step(back) }
+
+    fn demo(&mut self) {
+        let d = &mut self.doc;
+        let item = |n: &str| self.shelf.lib.items.iter().find(|i| i.name == n).unwrap().clone();
+        let place = |i: &kerf_core::plugin::Item, s: f64, x: f64, y: f64| Affine::translate((x, y)) * Affine::scale(s) * i.vector().unwrap();
+        let edge = d.add("Plaque", place(&item("Plain scooped wide plaque"), 260.0, 150.0, 100.0), 0);
+        let w = d.add("Rosette", place(&item("Full 8-fold rosette"), 46.0, 66.0, 100.0), 0);
+        let mut t = self.text.clone();
+        t.text = "Oak & Ash".into(); t.size = 32.0; t.bold = true; t.placement = Affine::translate((102.0, 89.0)).as_coeffs();
+        let id = d.add("Text", text::outline(&t).unwrap(), 0);
+        d.shape_mut(id).unwrap().text = Some(t);
+        let mk = |name: &str, op, tool, s: Vec<u64>| cam::Toolpath { name: name.into(), op, tool, sources: s, visible: true, moves: Default::default(), stale: true };
+        d.toolpaths = vec![mk("Carve lettering", cam::Operation::VCarve { start: 0.0, flat_depth: None, from_surface: false, cleared_by: None }, 5, vec![id, w]),
+            mk("Cut out", cam::Operation::Profile { side: cam::Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp: 20.0, tabs: 4, tab_len: 8.0, tab_height: 3.0 }, 0, vec![edge])];
+        if std::env::var_os("KERF_DEMO_RELIEF").is_some() { let r = item("Soft 12-fold medallion").heightmap(384).unwrap(); self.add_relief("Medallion", r, None) }
+        self.touch(true);
+        // Sample layouts for checking these features by eye.
+        match std::env::var("KERF_DEMO").as_deref() {
+            Ok("inlay") => { self.replace(new_doc(), None); let r = self.shelf.lib.items.iter().find(|i| i.name == "Pointed 5-fold rosette").unwrap().vector().unwrap(); self.sel = vec![self.doc.add("Rosette", Affine::translate((75.0, 100.0)) * Affine::scale(90.0) * r, 0)]; self.make_inlay() }
+            Ok("nest") => { self.replace(new_doc(), None); for (n, x) in [("Curved leafy scroll", 0.0), ("Gear 12 teeth", 60.0), ("Smooth five-petal", 120.0), ("Plain broad pointed shield", 180.0), ("crested broad", 220.0)] { let w = n.to_lowercase(); if let Some(i) = self.shelf.lib.items.iter().find(|i| w.split(' ').filter(|w| w.len() > 3).all(|w| i.name.to_lowercase().contains(w)) && i.kind == kerf_core::plugin::ItemKind::Vector) { self.doc.add(&i.name, Affine::translate((x, 100.0)) * Affine::scale(48.0) * i.vector().unwrap(), 0); } } self.nest.copies = 5; self.nest.gap = 4.0; self.nest.turns = 8; self.start_nesting() }
+            Ok("dialog") => { self.sel = vec![self.doc.shapes[1].id]; self.recalculate(); self.dialog = Dialog::Inlay }
+            _ => self.recalculate(),
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) { self.frame(ui) }
+}
+impl App {
+    pub fn frame(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.poll(&ctx);
+        self.poll_nesting(&ctx);
+        self.keys(&ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.dirty() && self.shot.is_none() { ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose); self.dialog = Dialog::Unsaved(After::Quit) }
+        self.layout(ui);
+        if self.quitting { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
+        // One undo step per finished gesture, not per frame.
+        if !ctx.input(|i| i.pointer.any_down()) { self.commit() }
+        let t = format!("{}{} - Kerfwright", self.path.as_ref().and_then(|p| p.file_name()).map_or("Untitled".into(), |n| n.to_string_lossy()), if self.dirty() { "*" } else { "" });
+        if t != self.title { ctx.send_viewport_cmd(egui::ViewportCommand::Title(t.clone())); self.title = t }
+        if let Some((p, n)) = &mut self.shot {
+            ctx.request_repaint();
+            let settled = self.batch.is_none() && self.nesting.is_none() && !self.view.working() && !self.shelf.working();
+            if settled || *n > 0 { *n += 1 }
+            if *n == 40 {
+                let (p, c) = (p.clone(), ctx.clone());
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |im| {
+                    let b: Vec<u8> = im.pixels().iter().flat_map(|c| c.to_array()).collect();
+                    if let Err(e) = image::save_buffer(&p, &b, im.resolution()[0] as u32, im.resolution()[1] as u32, image::ColorType::Rgba8) { eprintln!("{e}") }
+                    c.send_viewport_cmd(egui::ViewportCommand::Close);
+                })));
+            }
+        }
+    }
+}

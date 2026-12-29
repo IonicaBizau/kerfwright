@@ -1,0 +1,29 @@
+# Kerfwright
+
+Drawing, 3D relief and toolpath software for CNC routers, for Windows, macOS and Linux. Written in Rust.
+It is an independent project with its own code, design and artwork, and is not connected to Vectric.
+
+**Run it:** `cargo run --release`   **Sample project:** `cargo run --release -- --demo`
+
+## What it does
+- **Draw:** shapes, polylines, curves, node editing, editable text, layers, align, weld/subtract/overlap, offset, arrays. Imports SVG and DXF; exports both.
+- **Relief:** surfaces raised from vectors, pictures (white is high), STL models and library heightmaps. Exports STL.
+- **Toolpaths:** profile with ramps and tabs, pocket, V-carve, engrave, drill, 3D roughing and finishing.
+- **Nesting:** packs parts by true outline with a set gap, rotation and copies.
+- **Inlays:** matching pocket and plug, V-carved or straight-sided.
+- **Preview:** simulated cutting with the real cutter shapes, and time estimates.
+- **G-code:** GRBL, LinuxCNC, Mach3/4 and Fanuc style.
+- **Library and plugins:** 353 bundled items, all adjustable. See [docs/PLUGINS.md](docs/PLUGINS.md).
+
+## Before you cut
+Set feeds and speeds for your own machine in Machine > Tool library, check the preview, and run an air cut first.
+The G-code has not been tried on a physical machine.
+
+## Limits
+- Opens `.kerf` projects, not Vectric's `.crv` / `.crv3d`. Move drawings across as SVG or DXF.
+- Curves are cut as short straight moves (G1); arcs (G2/G3) are not written.
+- No two-sided, rotary, multi-sheet nesting, or freehand 3D sculpting tools yet.
+
+## Code
+`crates/kerf-core` has the geometry, toolpaths, simulator, G-code and plugins; `crates/kerfwright` is the interface; `plugins` holds the bundled packs.
+Tests: `cargo test --release --workspace`. Packages: `packaging/package.sh`, or the GitHub workflow for all three systems.

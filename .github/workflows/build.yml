@@ -1,0 +1,25 @@
+name: build
+on: [push, pull_request, workflow_dispatch]
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64 }
+          - { os: macos-latest, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - run: cargo test --release --workspace
+      - run: cargo build --release
+      - shell: bash
+        run: bash packaging/package.sh ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "kerfwright-${{ matrix.name }}", path: dist/* }

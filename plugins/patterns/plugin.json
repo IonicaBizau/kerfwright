@@ -1,0 +1,321 @@
+{
+ "name": "Borders and patterns",
+ "author": "Kerfwright",
+ "license": "CC0-1.0",
+ "items": [
+  {
+   "kind": "vector",
+   "category": "Borders",
+   "name": "Borders",
+   "script": "strip.rhai",
+   "params": [
+    {
+     "name": "style",
+     "label": "Style",
+     "default": 0.0,
+     "min": 0.0,
+     "max": 4.0,
+     "whole": true
+    },
+    {
+     "name": "n",
+     "label": "N",
+     "default": 6.0,
+     "min": 2.0,
+     "max": 24.0,
+     "whole": true
+    },
+    {
+     "name": "height",
+     "label": "Height",
+     "default": 1.0,
+     "min": 0.2,
+     "max": 3.0,
+     "whole": false
+    },
+    {
+     "name": "width",
+     "label": "Width",
+     "default": 0.12,
+     "min": 0.03,
+     "max": 0.4,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Fine short key border": [
+     0.0,
+     5.0,
+     1.0,
+     0.08
+    ],
+    "Bold short key border": [
+     0.0,
+     5.0,
+     1.0,
+     0.15
+    ],
+    "Fine long key border": [
+     0.0,
+     10.0,
+     1.0,
+     0.08
+    ],
+    "Bold long key border": [
+     0.0,
+     10.0,
+     1.0,
+     0.15
+    ],
+    "Fine short wave border": [
+     1.0,
+     5.0,
+     1.0,
+     0.08
+    ],
+    "Bold short wave border": [
+     1.0,
+     5.0,
+     1.0,
+     0.15
+    ],
+    "Fine long wave border": [
+     1.0,
+     10.0,
+     1.0,
+     0.08
+    ],
+    "Bold long wave border": [
+     1.0,
+     10.0,
+     1.0,
+     0.15
+    ],
+    "Fine short braid border": [
+     2.0,
+     5.0,
+     1.0,
+     0.08
+    ],
+    "Bold short braid border": [
+     2.0,
+     5.0,
+     1.0,
+     0.15
+    ],
+    "Fine long braid border": [
+     2.0,
+     10.0,
+     1.0,
+     0.08
+    ],
+    "Bold long braid border": [
+     2.0,
+     10.0,
+     1.0,
+     0.15
+    ],
+    "Fine short chain border": [
+     3.0,
+     5.0,
+     1.0,
+     0.08
+    ],
+    "Bold short chain border": [
+     3.0,
+     5.0,
+     1.0,
+     0.15
+    ],
+    "Fine long chain border": [
+     3.0,
+     10.0,
+     1.0,
+     0.08
+    ],
+    "Bold long chain border": [
+     3.0,
+     10.0,
+     1.0,
+     0.15
+    ],
+    "Fine short diamond border": [
+     4.0,
+     5.0,
+     1.0,
+     0.08
+    ],
+    "Bold short diamond border": [
+     4.0,
+     5.0,
+     1.0,
+     0.15
+    ],
+    "Fine long diamond border": [
+     4.0,
+     10.0,
+     1.0,
+     0.08
+    ],
+    "Bold long diamond border": [
+     4.0,
+     10.0,
+     1.0,
+     0.15
+    ]
+   },
+   "aspect": 1.0
+  },
+  {
+   "kind": "vector",
+   "category": "Lattices",
+   "name": "Lattices",
+   "script": "lattice.rhai",
+   "params": [
+    {
+     "name": "sides",
+     "label": "Sides",
+     "default": 6.0,
+     "min": 0.0,
+     "max": 8.0,
+     "whole": true
+    },
+    {
+     "name": "n",
+     "label": "N",
+     "default": 8.0,
+     "min": 2.0,
+     "max": 24.0,
+     "whole": true
+    },
+    {
+     "name": "wall",
+     "label": "Wall",
+     "default": 0.08,
+     "min": 0.02,
+     "max": 0.3,
+     "whole": false
+    },
+    {
+     "name": "turn",
+     "label": "Turn",
+     "default": 0.25,
+     "min": 0.0,
+     "max": 0.5,
+     "whole": false
+    }
+   ],
+   "presets": {
+    "Thin-walled coarse hexagon lattice": [
+     6.0,
+     5.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled coarse hexagon lattice": [
+     6.0,
+     5.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled medium hexagon lattice": [
+     6.0,
+     9.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled medium hexagon lattice": [
+     6.0,
+     9.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled fine hexagon lattice": [
+     6.0,
+     14.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled fine hexagon lattice": [
+     6.0,
+     14.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled coarse square lattice": [
+     4.0,
+     5.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled coarse square lattice": [
+     4.0,
+     5.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled medium square lattice": [
+     4.0,
+     9.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled medium square lattice": [
+     4.0,
+     9.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled fine square lattice": [
+     4.0,
+     14.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled fine square lattice": [
+     4.0,
+     14.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled coarse circle lattice": [
+     0.0,
+     5.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled coarse circle lattice": [
+     0.0,
+     5.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled medium circle lattice": [
+     0.0,
+     9.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled medium circle lattice": [
+     0.0,
+     9.0,
+     0.13,
+     0.25
+    ],
+    "Thin-walled fine circle lattice": [
+     0.0,
+     14.0,
+     0.06,
+     0.25
+    ],
+    "Thick-walled fine circle lattice": [
+     0.0,
+     14.0,
+     0.13,
+     0.25
+    ]
+   },
+   "aspect": 1.0
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+fn run(a, selection, job) { let p = pen(); for s in [-1.0, 1.0] { let x = job.width / 2.0 + s * a.spacing / 2.0; let y = job.height * 0.75; p.circle(x, y, a.head / 2.0); let r = pen(); r.rect(x - a.slot / 2.0, y, a.slot, a.length); p.add(r); } p }

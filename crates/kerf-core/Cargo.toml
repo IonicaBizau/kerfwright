@@ -1,0 +1,20 @@
+[package]
+name = "kerf-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+dxf = "0.6.2"
+fontdb = "0.24.0"
+geo = "0.34.0"
+image = "0.25.10"
+include_dir = "0.7.4"
+kurbo = { version = "0.13.2", features = ["serde"] }
+rayon = "1.12.0"
+rhai = { version = "1.28.0", features = ["sync"] }
+serde = { version = "1", features = ["derive","rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+spade = "2.15.1"
+ttf-parser = "0.25.1"
+usvg = "0.51.0"

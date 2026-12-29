@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/kerf-core", "crates/kerfwright"]
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+lto = "thin"
