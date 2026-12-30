@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kerfwright - CNC design and toolpaths</title>
+<meta name="description" content="2D and 2.5D design, 3D relief modeling and CNC toolpaths for Windows, macOS and Linux.">
+<style>
+:root{--ink:#1c222a;--dim:#5c6672;--line:#cad0d6;--panel:#f1f3f5;--blue:#1c6892;--cut:#d6681a}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#fff;font:17px/1.6 "Segoe UI",system-ui,sans-serif}
+a{color:var(--blue)}
+.wrap{max-width:1120px;margin:auto;padding:0 24px}
+nav{border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding-block:14px}
+nav strong{margin-right:auto;font-size:19px}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.08;letter-spacing:-.02em;margin:64px 0 20px;max-width:17ch}
+h2{font-size:28px;line-height:1.2;margin:0 0 12px}
+.lead{max-width:68ch;font-size:19px}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 8px}
+.btn{display:inline-block;padding:12px 20px;border:1px solid var(--blue);border-radius:3px;font:inherit;font-weight:600;text-decoration:none;color:var(--blue);background:#fff;cursor:pointer}
+.btn.main{background:var(--blue);color:#fff}
+.btn.give{background:var(--cut);border-color:var(--cut);color:#1c1208}
+.btn:hover{filter:brightness(.94)}
+:focus-visible{outline:3px solid var(--cut);outline-offset:2px}
+small,.dim{color:var(--dim)}
+img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.shot{margin:36px 0 88px}
+.row{display:grid;grid-template-columns:5fr 7fr;gap:48px;align-items:center;margin:0 0 88px}
+.row p{margin:0 0 12px}
+.band{background:var(--panel);border-block:1px solid var(--line);padding:56px 0;margin-bottom:72px}
+.band p{max-width:65ch}
+table{border-collapse:collapse;width:100%}
+td{padding:12px 8px;border-bottom:1px solid var(--line)}
+td:last-child{text-align:right}
+footer{border-top:1px solid var(--line);margin-top:72px;padding:24px 0 48px;color:var(--dim)}
+dialog{border:1px solid var(--line);border-radius:4px;max-width:440px;padding:28px;color:var(--ink)}
+dialog::backdrop{background:rgb(20 26 32/.55)}
+dialog label{display:block;margin-top:16px}
+@media(max-width:800px){.row{grid-template-columns:1fr;gap:20px}h1{margin-top:40px}}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><strong>Kerfwright</strong><a href="#download">Download</a><a href="https://github.com/IonicaBizau/kerfwright">Source code</a><a href="https://paypal.me/ionicabizau">Donate</a></div></nav>
+<main>
+<div class="wrap">
+<h1>From drawing to toolpath in one place</h1>
+<p class="lead">Kerfwright brings together a complete set of 2D and 2.5D design tools with advanced 3D modeling capabilities, allowing you to create detailed 3D relief models and machine them using a wide range of powerful CNC machining strategies. Featuring the same familiar design environment and intuitive workflow, it provides everything you need to design, model, and produce projects from simple 2D cuts to complex 3D carvings.</p>
+<div class="go"><a class="btn main" href="#download">Download</a><a class="btn give" href="https://paypal.me/ionicabizau">Donate with PayPal</a></div>
+<small>For Windows, macOS and Linux. Free to use, paid for by donations.</small>
+<img class="shot" src="img/preview.png" width="1800" height="1080" alt="Preview of a carved wooden sign with a rosette and the words Oak and Ash">
+<section class="row"><div><h2>Clean edges</h2><p>Profile cuts can leave a sliver for a full-depth last pass, ramp or spiral down instead of plunging, and enter through the waste so no mark is left on the part.</p><p>Pocket, V-carve, engrave, drill, and 3D roughing and finishing toolpaths are included.</p></div><img src="img/profile.png" width="1800" height="1080" loading="lazy" alt="Profile toolpath settings beside the drawing"></section>
+<section class="row"><div><h2>Drawing and model side by side</h2><p>Raise shapes from vectors, or bring in pictures, STL models and library reliefs, and see the surface change next to the drawing.</p></div><img src="img/relief.png" width="1800" height="1080" loading="lazy" alt="2D drawing and 3D model tiled side by side"></section>
+<section class="row"><div><h2>353 library items</h2><p>Plaques, ornaments and relief templates that you can adjust before placing. Plugins add more, and you can write your own.</p></div><img src="img/library.png" width="1800" height="1080" loading="lazy" alt="Clipart library panel"></section>
+</div>
+<section class="band"><div class="wrap"><h2>Pay what it is worth to you</h2><p>There is no licence fee and no subscription. If Kerfwright saves you time or helps you sell a job, a donation pays for the next feature.</p><div class="go"><a class="btn give" href="https://paypal.me/ionicabizau">Donate with PayPal</a></div></div></section>
+<div class="wrap">
+<section id="download"><h2>Download</h2>
+<table>
+<tr><td>Windows 10 and 11, 64-bit<td><a data-get href="https://github.com/IonicaBizau/kerfwright/releases/latest/download/kerfwright-windows-x64.zip">Windows zip</a>
+<tr><td>Mac with Apple chip<td><a data-get href="https://github.com/IonicaBizau/kerfwright/releases/latest/download/kerfwright-macos-arm64.tar.gz">Apple chip download</a>
+<tr><td>Mac with Intel chip<td><a data-get href="https://github.com/IonicaBizau/kerfwright/releases/latest/download/kerfwright-macos-x64.tar.gz">Intel Mac download</a>
+<tr><td>Linux, 64-bit<td><a data-get href="https://github.com/IonicaBizau/kerfwright/releases/latest/download/kerfwright-linux-x64.tar.gz">Linux download</a>
+</table>
+<p>The apps are not signed with a paid certificate, so Windows and macOS warn you the first time you open them.</p>
+<p><strong>Before you cut:</strong> the G-code has not been tried on a physical machine yet. Check the preview and run an air cut above the material first.</p>
+<p><strong>Not built yet:</strong> two-sided and rotary jobs, multiple sheets, 3D sculpting and two-rail sweep, text on a curve, bitmap tracing, scissors trim, dimensions, and fluting, texture, prism and moulding toolpaths.</p>
+</section>
+</div>
+</main>
+<footer><div class="wrap">Kerfwright is an independent project and is not connected to Vectric.</div></footer>
+<dialog id="give" aria-labelledby="gt"><h2 id="gt">Your download is starting</h2><p>Kerfwright is paid for by donations. Please give what it is worth to you.</p><div class="go"><a class="btn give" href="https://paypal.me/ionicabizau" target="_blank" rel="noopener">Donate with PayPal</a><button class="btn" id="no">Not now</button></div><label><input type="checkbox" id="never"> Don't ask again</label></dialog>
+<script>
+const box = document.getElementById('give'), never = document.getElementById('never');
+const off = () => { try { return localStorage.getItem('kerfwright-no-ask') === '1' } catch { return false } };
+// The link downloads by itself; the request only appears on top.
+document.querySelectorAll('[data-get]').forEach(a => a.addEventListener('click', () => { if (!off() && box.showModal) box.showModal() }));
+document.getElementById('no').onclick = () => box.close();
+never.onchange = () => { try { localStorage.setItem('kerfwright-no-ask', never.checked ? '1' : '0') } catch {} };
+</script>
+</body>
+</html>
