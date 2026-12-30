@@ -8,14 +8,14 @@ Kerfwright brings together a complete set of 2D and 2.5D design tools with advan
 
 ![Kerfwright showing a sign and its profile toolpath](docs/img/profile.png)
 
-For Windows, macOS and Linux, written in Rust. It is an independent project with its own code and artwork, and is not connected to Vectric.
+For Windows, macOS and Linux, written in Rust, with its own code, design and artwork.
 
 **Not built yet:** two-sided and rotary jobs, multiple sheets, 3D sculpting and two-rail sweep, text on a curve, bitmap tracing, scissors trim, dimensions, and fluting, texture, prism and moulding toolpaths.
 
 **Run it:** `cargo run --release`   **Sample project:** `cargo run --release -- --demo`
 
 ## What it does
-- **Layout:** design panel on the left, 2D and 3D views in the middle (single or tiled), toolpaths on the right, like Vectric Aspire.
+- **Layout:** design panel on the left, 2D and 3D views in the middle (single or tiled), toolpaths on the right.
 - **Draw:** shapes, polylines, arcs, curves, node editing, editable text, layers, align, weld/subtract/overlap, offset, rounded corners, array and circular copies, measuring. Imports SVG and DXF; exports both.
 - **Components:** surfaces raised from vectors, pictures (white is high), STL models and library heightmaps. Exports STL.
 - **Toolpaths:** profile with tabs, ramps (smooth, zig zag, spiral), leads, a separate last pass and a choice of cutting order; pocket, V-carve, engrave, drill, 3D roughing and finishing.
@@ -34,7 +34,7 @@ Set feeds and speeds for your own machine in Toolpaths > Tool Database, check th
 The G-code has not been tried on a physical machine.
 
 ## Limits
-- Opens `.kerf` projects, not Vectric's `.crv` / `.crv3d`. Move drawings across as SVG or DXF.
+- Opens `.kerf` projects. Bring drawings in from other programs as SVG or DXF.
 - Curves are cut as short straight moves (G1); arcs (G2/G3) are not written.
 
 ## Code

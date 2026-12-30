@@ -278,7 +278,7 @@ impl App {
                 });
                 if was != self.ask_donation { self.donate = None; self.save_settings() }
             }
-            Dialog::About => close = modal(420.0, &mut |ui| { ui.heading(format!("Kerfwright {}", env!("CARGO_PKG_VERSION"))); ui.label("Drawing, 3D modelling and toolpath software for CNC routers."); ui.label("An independent project, not connected to or endorsed by Vectric."); ui.label("Bundled library artwork is CC0: use it for anything."); if ui.button("Close").clicked() { ui.close() } }),
+            Dialog::About => close = modal(420.0, &mut |ui| { ui.heading(format!("Kerfwright {}", env!("CARGO_PKG_VERSION"))); ui.label("Drawing, 3D modelling and toolpath software for CNC routers."); ui.label("An independent project with its own code, design and artwork."); ui.label("Bundled library artwork is CC0: use it for anything."); if ui.button("Close").clicked() { ui.close() } }),
             Dialog::Unsaved(a) => { let mut pick = 0; close = modal(360.0, &mut |ui| { ui.heading("Save your changes?"); ui.label("This project has changes that are not saved."); ui.horizontal(|ui| { if ui.button("Save").clicked() { pick = 1 } if ui.button("Don't save").clicked() { pick = 2 } if ui.button("Cancel").clicked() { ui.close() } }); });
                 if pick == 2 || pick == 1 && self.save(false) { self.proceed(a); return } }
             _ => return,
