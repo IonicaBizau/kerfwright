@@ -8,7 +8,7 @@ Kerfwright is free to use and paid for by donations: **[donate with PayPal](http
 
 **Downloads**
 - Windows: `kerfwright-windows-x64.zip`. Unzip it and run `kerfwright.exe`.
-- Mac: `macos-arm64` for Apple chips, `macos-x64` for Intel.
+- Mac: `kerfwright-macos-arm64.dmg` for Apple chips, `kerfwright-macos-x64.dmg` for Intel. Open it and drag Kerfwright to Applications.
 - Linux: `kerfwright-linux-x64.tar.gz`.
 
 The apps are not signed by a paid certificate, so Windows and macOS will warn you the first time you open them.
