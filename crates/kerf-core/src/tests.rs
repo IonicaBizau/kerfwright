@@ -8,6 +8,133 @@ fn simulate(d: &Document, m: &[Move], tool: usize) -> Field { let mut f = sim::s
 fn no_rapid_in_stock(m: &[Move]) {
     for w in m.windows(2) { if w[1].kind == Kind::Rapid && (w[0].x, w[0].y) != (w[1].x, w[1].y) { assert!(w[0].z > 0.0 && w[1].z > 0.0, "rapid through stock {w:?}") } }
 }
+/// The sample sign from the app plus one of every other toolpath: the yardstick for optimisations.
+fn sample_job() -> Document {
+    use crate::plugin::*;
+    let l = Library::load(None);
+    let item = |n: &str| l.items.iter().find(|i| i.name == n).unwrap_or_else(|| panic!("no library item {n}")).clone();
+    let place = |i: &Item, s: f64, x: f64, y: f64| Affine::translate((x, y)) * Affine::scale(s) * i.vector().unwrap();
+    let mut d = Document::default();
+    let edge = d.add("Plaque", place(&item("Plain scooped wide plaque"), 260.0, 150.0, 100.0), 0);
+    let rosette = d.add("Rosette", place(&item("Full 8-fold rosette"), 46.0, 66.0, 100.0), 0);
+    let t = text::TextSpec { text: "Oak & Ash".into(), family: "Arial".into(), size: 32.0, bold: true, spacing: 0.0, placement: Affine::translate((102.0, 89.0)).as_coeffs() };
+    // Machines without fonts (build servers) get a scroll instead of lettering.
+    let text = d.add("Text", text::outline(&t).unwrap_or_else(|_| place(&item("Curved leafy scroll"), 120.0, 160.0, 80.0)), 0);
+    let pocket = d.add("Pocket", make::rect(Rect::new(200.0, 18.0, 280.0, 58.0), 6.0), 0);
+    let island = d.add("Island", make::circle(Point::new(240.0, 38.0), 8.0), 0);
+    let holes: Vec<u64> = (0..6).map(|i| d.add("Hole", make::circle(Point::new(30.0 + 30.0 * i as f64, 22.0), 2.5), 0)).collect();
+    let medal = item("Soft 12-fold medallion").heightmap(192).unwrap();
+    d.relief.parts.push(Component { name: "Medallion".into(), source: Source::Image { data: Arc::new(medal), x: 20.0, y: 110.0, w: 70.0, h: 70.0, invert: false }, height: 6.0, base: 0.0, combine: Combine::Highest, visible: true });
+    let mk = |name: &str, op, tool, s: Vec<u64>| Toolpath { name: name.into(), op, tool, sources: s, visible: true, moves: Default::default(), stale: true };
+    d.toolpaths = vec![
+        mk("Carve lettering", Operation::VCarve { start: 0.0, flat_depth: None, from_surface: false, cleared_by: None }, 5, vec![text, rosette]),
+        mk("Pocket", Operation::Pocket { start: 0.0, depth: 6.0, fill: Fill::Offset, angle: 0.0, climb: true, allowance: 0.0, skip_tight: false }, 1, vec![pocket, island]),
+        mk("Raster pocket", Operation::Pocket { start: 0.0, depth: 4.0, fill: Fill::Raster, angle: 45.0, climb: true, allowance: 0.0, skip_tight: false }, 1, vec![pocket, island]),
+        mk("Engrave", Operation::Engrave { start: 0.0, depth: 1.0 }, 1, vec![rosette]),
+        mk("Drill", Operation::Drill { start: 0.0, depth: 18.0, peck: 5.0 }, 7, holes),
+        mk("Rough medallion", Operation::ReliefRough { allowance: 0.5 }, 0, vec![]),
+        mk("Finish medallion", Operation::ReliefFinish { along_y: false }, 3, vec![]),
+        mk("Cut out", Operation::Profile { side: Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp: 20.0, tabs: 4, tab_len: 8.0, tab_height: 3.0, finish: Default::default() }, 0, vec![edge]),
+    ];
+    d
+}
+#[derive(Debug, Clone, Copy)]
+struct Metrics { seconds: f64, cut: f64, rapid: f64, retracts: usize, plunge_seconds: f64, moves: usize, lines: usize }
+/// Calculates a toolpath and measures it; the G-code line count uses the GRBL post.
+fn measure(d: &mut Document, i: usize) -> Metrics {
+    let t = &d.toolpaths[i];
+    let m = calculate(d, &t.op, t.tool, &t.sources).unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
+    no_rapid_in_stock(&m);
+    let tool = &d.tools[t.tool];
+    let s = Toolpath { moves: Arc::new(m.clone()), stale: false, ..t.clone() }.stats(tool);
+    let retracts = m.windows(2).filter(|w| w[1].kind == Kind::Rapid && w[1].z >= d.job.safe_z - 1e-9 && w[0].z < d.job.safe_z - 1e-9).count();
+    let plunge_seconds: f64 = m.windows(2).filter(|w| w[1].kind == Kind::Plunge).map(|w| ((w[1].x - w[0].x).powi(2) + (w[1].y - w[0].y).powi(2) + (w[1].z - w[0].z).powi(2)).sqrt() / tool.plunge * 60.0).sum();
+    d.toolpaths[i].moves = Arc::new(m); d.toolpaths[i].stale = false;
+    let lines = post::gcode(d, &[&d.toolpaths[i]], &post::POSTS[0]).unwrap().lines().count();
+    Metrics { seconds: s.seconds, cut: s.cut, rapid: s.rapid, retracts, plunge_seconds, moves: d.toolpaths[i].moves.len(), lines }
+}
+/// Prints the yardstick: run with --nocapture to read it.
+#[test] fn sample_job_metrics() {
+    let mut d = sample_job();
+    println!("{:<18} {:>7} {:>8} {:>8} {:>8} {:>8} {:>7} {:>7}", "toolpath", "seconds", "cut mm", "rapid mm", "retracts", "plunge s", "moves", "lines");
+    let mut total = 0.0;
+    for i in 0..d.toolpaths.len() {
+        let m = measure(&mut d, i);
+        total += m.seconds;
+        println!("{:<18} {:>7.0} {:>8.0} {:>8.0} {:>8} {:>8.1} {:>7} {:>7}", d.toolpaths[i].name, m.seconds, m.cut, m.rapid, m.retracts, m.plunge_seconds, m.moves, m.lines);
+    }
+    println!("total {:.0} s", total);
+}
+/// Largest distance from any vertex of `a` to the polyline `b`, in 3D. Buckets by XY so long paths stay quick.
+fn deviation(a: &[Move], b: &[Move]) -> f64 {
+    let cell = 4.0;
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for (i, w) in b.windows(2).enumerate() {
+        let (x0, x1) = (w[0].x.min(w[1].x), w[0].x.max(w[1].x));
+        let (y0, y1) = (w[0].y.min(w[1].y), w[0].y.max(w[1].y));
+        for gx in ((x0 / cell).floor() as i64)..=((x1 / cell).floor() as i64) { for gy in ((y0 / cell).floor() as i64)..=((y1 / cell).floor() as i64) { grid.entry((gx, gy)).or_default().push(i) } }
+    }
+    let dist = |p: &Move, w: &[Move]| {
+        let (ax, ay, az) = (w[0].x, w[0].y, w[0].z);
+        let (dx, dy, dz) = (w[1].x - ax, w[1].y - ay, w[1].z - az);
+        let l = dx * dx + dy * dy + dz * dz;
+        let t = if l > 0.0 { ((p.x - ax) * dx + (p.y - ay) * dy + (p.z - az) * dz) / l } else { 0.0 }.clamp(0.0, 1.0);
+        ((p.x - ax - dx * t).powi(2) + (p.y - ay - dy * t).powi(2) + (p.z - az - dz * t).powi(2)).sqrt()
+    };
+    a.iter().map(|p| {
+        let (gx, gy) = ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+        let mut best = f64::MAX;
+        for dx in -1..=1 { for dy in -1..=1 { if let Some(v) = grid.get(&(gx + dx, gy + dy)) { for i in v { best = best.min(dist(p, &b[*i..*i + 2])) } } } }
+        if best == f64::MAX { b.windows(2).map(|w| dist(p, w)).fold(f64::MAX, f64::min) } else { best }
+    }).fold(0.0, f64::max)
+}
+/// Writes a toolpath with a post, reads the file back, and returns the moves in stock coordinates.
+fn round_trip(d: &Document, t: &Toolpath, p: &post::Post) -> (String, Vec<Move>) {
+    let g = post::gcode(d, &[t], p).unwrap();
+    let r = crate::gcode::read(&g, 0.001).unwrap_or_else(|e| panic!("{}: {e}", p.name));
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    let o = d.job.origin_xy();
+    let dz = if d.job.z_zero == ZZero::MachineBed { d.job.thickness } else { 0.0 };
+    (g, r.moves.into_iter().map(|m| Move { x: m.x + o.x, y: m.y + o.y, z: m.z - dz, ..m }).collect())
+}
+#[test] fn gcode_files_say_what_the_moves_say() {
+    let mut d = sample_job();
+    d.job.origin = Origin::Centre;
+    d.job.z_zero = ZZero::MachineBed;
+    for i in 0..d.toolpaths.len() { measure(&mut d, i); }
+    for p in post::POSTS {
+        for t in &d.toolpaths {
+            let (_, back) = round_trip(&d, t, p);
+            // Inch files round to 0.0001 in, metric ones to 0.001 mm.
+            let tol = if p.inch { 0.004 } else { 0.0011 };
+            let (a, b) = (deviation(&back, &t.moves), deviation(&t.moves, &back));
+            assert!(a < tol && b < tol, "{} with {}: {a:.4} / {b:.4} mm off", t.name, p.name);
+            let first = back.iter().position(|m| m.kind != Kind::Rapid).unwrap();
+            assert!(back[..first].iter().all(|m| m.z > 0.0), "{}: cuts before reaching the material", t.name);
+            no_rapid_in_stock(&back);
+        }
+    }
+    // The reader itself: arcs both ways, a full-circle helix, the radius form, then inches with absolute centres.
+    let r = crate::gcode::read("G21 G90 G91.1\nG0 X10 Y0 Z1\nG1 Z-1 F300\nG3 X0 Y10 I-10 J0 F800\nG2 X10 Y0 I0 J-10\nG2 X10 Y0 I-10 J0 Z-3\nG3 X0 Y10 R10", 0.0005).unwrap();
+    let m = &r.moves;
+    assert!(r.warnings.is_empty() && m[0].kind == Kind::Rapid && m[1].z == -1.0 && r.feeds[2] == 800.0);
+    let on = |m: &Move, cx: f64, cy: f64, rad: f64| ((m.x - cx).hypot(m.y - cy) - rad).abs() < 1e-6;
+    assert!(m[2..].iter().all(|q| on(q, 0.0, 0.0, 10.0)), "every arc point sits on the circle");
+    assert!(m.iter().any(|q| (q.x - 7.0710678).hypot(q.y - 7.0710678) < 0.15), "quarter arc passes 45 degrees");
+    let helix: Vec<&Move> = m.iter().filter(|q| q.z < -1.0 && q.z >= -3.0).collect();
+    assert!(helix.len() > 50 && (helix.last().unwrap().z + 3.0).abs() < 1e-9, "full circle helix");
+    assert!(m.iter().filter(|q| q.z == -3.0 && q.x > 0.0 && q.y > 0.0).count() > 10, "R+ takes the short way, 90 degrees in the first quadrant");
+    // R- takes the long way: 270 degrees around the other centre.
+    let r = crate::gcode::read("G21 G90\nG0 X0 Y10 Z-3\nG2 X10 Y0 R-10", 0.0005).unwrap();
+    assert!(r.moves.len() > 30 && r.moves[1..].iter().all(|q| on(q, 10.0, 10.0, 10.0)) && r.moves.iter().any(|q| q.x > 15.0) && r.moves.iter().any(|q| q.y > 15.0), "{:?}", r.moves.len());
+    let r = crate::gcode::read("G20 G90.1\nG0 X0 Y0 Z0\nG2 X0.3937008 Y0 I0.1968504 J0 Z-0.1", 0.0005).unwrap();
+    let last = r.moves.last().unwrap();
+    assert!(r.moves[1..].iter().all(|q| on(q, 5.0, 0.0, 5.0) && q.y > -1e-9), "{:?}", r.moves);
+    assert!((last.x - 10.0).abs() < 1e-3 && last.y.abs() < 1e-6 && (last.z + 2.54).abs() < 1e-6, "{last:?}");
+    assert!(crate::gcode::read("X5", 0.01).is_err() && crate::gcode::read("G0 X0 Y0
+G2 X10 Y0 I3 J0", 0.01).is_err() && crate::gcode::read("G91
+G0 X1", 0.01).is_err());
+}
 fn profile(tabs: u32, ramp: f64) -> Operation { Operation::Profile { side: Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp, tabs, tab_len: 6.0, tab_height: 3.0, finish: Default::default() } }
 
 #[test] fn outside_profile_keeps_part_whole() {

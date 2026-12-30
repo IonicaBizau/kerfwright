@@ -2,6 +2,7 @@
 //! Lengths are millimetres. X/Y start at the lower-left of the stock; Z is 0 on its top face.
 pub mod cam;
 pub mod doc;
+pub mod gcode;
 pub mod geom;
 pub mod inlay;
 pub mod io;
