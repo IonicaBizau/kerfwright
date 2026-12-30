@@ -145,7 +145,7 @@ impl App {
     }
     pub fn preview(&mut self, ui: &mut egui::Ui) {
         if self.view.finish_when_ready && !self.busy() { self.view.finish_when_ready = false; self.finish() }
-        if let Some(f) = self.view.rx.as_ref().and_then(|r| r.try_recv().ok()) { self.view.field = Some(f); self.view.rx = None; self.view.done = true; self.view.shown = false }
+        if let Some(f) = self.view.rx.as_ref().and_then(|r| r.try_recv().ok()) { self.view.field = Some(f); self.view.rx = None; self.view.done = true; self.view.shown = false; self.preview_finished() }
         if self.view.rx.is_some() { ui.ctx().request_repaint_after(std::time::Duration::from_millis(40)) }
         if self.view.playing { if let Some(mut r) = self.view.run.take() {
             let paths = self.active();
@@ -160,7 +160,7 @@ impl App {
                 sim::cut(&mut r.field, w, t);
                 r.at = e;
             }
-            if r.path >= paths.len() { self.view.playing = false; self.view.done = true; self.view.field = Some(r.field) } else { self.view.field = Some(r.field.clone()); self.view.run = Some(r) }
+            if r.path >= paths.len() { self.view.playing = false; self.view.done = true; self.view.field = Some(r.field); self.preview_finished() } else { self.view.field = Some(r.field.clone()); self.view.run = Some(r) }
             self.view.shown = false;
             ui.ctx().request_repaint();
         } }

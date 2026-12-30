@@ -1,17 +1,18 @@
 //! The window: menus, the design panel, the views and the toolpath panel.
 use crate::{app::{After, App, Dialog, Left, Page, Views}, theme::{self, Icon, Tool}};
 use eframe::egui::{self, Align, Button, Color32, DragValue, Layout, Panel, RichText, ScrollArea, Ui, vec2};
-use kerf_core::{cam::{Fill, Operation, Side, Toolpath}, doc::*, geom, kurbo::Vec2, plugin::ItemKind, post, relief::*, tools::{Cutter, Tool as Bit}};
+use kerf_core::{cam::{Fill, Lead, Operation, Order, Ramp, Side, Toolpath}, doc::*, geom, kurbo::Vec2, plugin::ItemKind, post, relief::*, tools::{Cutter, Tool as Bit}};
 use std::ops::RangeInclusive;
 
-pub struct Form { pub editing: Option<usize>, pub name: String, pub op: Operation, pub tool: usize }
-impl Default for Form { fn default() -> Self { Form { editing: None, name: String::new(), op: starter(0, 18.0), tool: 0 } } }
+pub struct Form { pub editing: Option<usize>, pub name: String, pub op: Operation, pub tool: usize, /// Which of ramps, leads and order is showing.
+    pub tab: u8 }
+impl Default for Form { fn default() -> Self { Form { editing: None, name: String::new(), op: starter(0, 18.0), tool: 0, tab: 0 } } }
 const OPS: [(&str, &str, usize, Icon); 7] = [("Profile", "Profile toolpath: cut outside, inside or on vectors", 0, Icon::Profile), ("Pocket", "Pocket toolpath: clear the area inside vectors", 0, Icon::Pocket), ("Drill", "Drilling toolpath: drill the centre of each vector", 7, Icon::Drill), ("Engrave", "Quick engrave: follow vectors at a fixed depth", 1, Icon::Engrave),
     ("V-Carve", "V-Carve toolpath: carve lettering and artwork", 5, Icon::VCarve), ("3D Rough", "3D roughing toolpath: remove bulk material above the model", 0, Icon::Rough), ("3D Finish", "3D finishing toolpath: smooth final pass over the model", 3, Icon::Finish)];
 fn starter(i: usize, thick: f64) -> Operation {
     let d = (thick / 3.0).min(5.0);
     match i {
-        0 => Operation::Profile { side: Side::Outside, start: 0.0, depth: thick, climb: true, allowance: 0.0, ramp: 0.0, tabs: 0, tab_len: 8.0, tab_height: 3.0f64.min(thick / 3.0) },
+        0 => Operation::Profile { side: Side::Outside, start: 0.0, depth: thick, climb: true, allowance: 0.0, ramp: 0.0, tabs: 0, tab_len: 8.0, tab_height: 3.0f64.min(thick / 3.0), finish: Default::default() },
         1 => Operation::Pocket { start: 0.0, depth: d, fill: Fill::Offset, angle: 0.0, climb: true, allowance: 0.0, skip_tight: false },
         2 => Operation::Drill { start: 0.0, depth: thick, peck: 5.0 }, 3 => Operation::Engrave { start: 0.0, depth: 0.5 },
         4 => Operation::VCarve { start: 0.0, flat_depth: None, from_surface: false, cleared_by: None }, 5 => Operation::ReliefRough { allowance: 0.5 }, _ => Operation::ReliefFinish { along_y: false },
@@ -134,6 +135,7 @@ impl App {
                 ui.separator();
                 if item(ui, "Job Size and Position", "") { self.open(Dialog::Job) }
                 if ui.checkbox(&mut self.snap, "Snap to Grid   F4").clicked() { ui.close() }
+                if item(ui, "Options...", "") { self.open(Dialog::Options) }
             });
             ui.menu_button("Model", |ui| {
                 ui.menu_button("Create Component", |ui| for (n, p) in [("Domed", Profile::Dome), ("Angled", Profile::Bevel), ("Flat", Profile::Flat)] { if item(ui, n, "") { self.raise(p) } });
@@ -153,6 +155,12 @@ impl App {
                 ui.separator();
                 if item(ui, "Preview Toolpaths", "") { self.open_page(Page::Preview) }
                 if item(ui, "Save Toolpaths...", "") { self.open_page(Page::Save) }
+                ui.separator();
+                ui.menu_button("Templates", |ui| {
+                    if item(ui, "Load Template...", "") { self.load_template() }
+                    if item(ui, "Save Ticked Toolpaths as Template...", "") { self.save_template() }
+                });
+                if item(ui, "Create Job Sheet...", "") { self.job_sheet() }
                 ui.separator();
                 if item(ui, "Tool Database...", "") { self.open(Dialog::Tools) }
             });
@@ -178,7 +186,7 @@ impl App {
                     if let Some(d) = crate::library::plugin_dir() { ui.separator(); ui.add(egui::Label::new(RichText::new(d.display().to_string()).small()).selectable(true)); }
                 });
             });
-            ui.menu_button("Help", |ui| { if item(ui, "Keyboard Shortcuts", "") { self.open(Dialog::Shortcuts) } ui.separator(); if item(ui, "About Kerfwright", "") { self.open(Dialog::About) } });
+            ui.menu_button("Help", |ui| { if item(ui, "Keyboard Shortcuts", "") { self.open(Dialog::Shortcuts) } ui.separator(); if item(ui, "Donate...", "") { self.open(Dialog::Donate("Kerfwright is free to use and paid for by donations.")) } if item(ui, "About Kerfwright", "") { self.open(Dialog::About) } });
         });
     }
 
@@ -293,12 +301,12 @@ impl App {
     pub fn new_toolpath(&mut self, i: usize) {
         let (n, _, tool, _) = OPS[i];
         let k = self.doc.toolpaths.iter().filter(|t| t.name.starts_with(n)).count() + 1;
-        self.form = Form { editing: None, name: format!("{n} {k}"), op: starter(i, self.doc.job.thickness), tool: tool.min(self.doc.tools.len() - 1) };
+        self.form = Form { editing: None, name: format!("{n} {k}"), op: starter(i, self.doc.job.thickness), tool: tool.min(self.doc.tools.len() - 1), tab: 0 };
         self.open_page(Page::Form);
     }
     pub fn edit_toolpath(&mut self, i: usize) {
         let Some(t) = self.doc.toolpaths.get(i) else { return };
-        self.form = Form { editing: Some(i), name: t.name.clone(), op: t.op.clone(), tool: t.tool };
+        self.form = Form { editing: Some(i), name: t.name.clone(), op: t.op.clone(), tool: t.tool, tab: 0 };
         self.sel = t.sources.iter().copied().filter(|s| self.doc.shape(*s).is_some()).collect();
         self.open_page(Page::Form);
     }
@@ -344,6 +352,9 @@ impl App {
             if theme::button(ui, Icon::Recalc, "Recalculate all toolpaths", false, some && !self.busy(), 31.0).clicked() { self.recalculate_all() }
             if theme::button(ui, Icon::Play, "Preview toolpaths", false, some, 31.0).clicked() { self.open_page(Page::Preview) }
             if theme::button(ui, Icon::Save, "Save toolpaths as G-code", false, some, 31.0).clicked() { self.open_page(Page::Save) }
+            if theme::button(ui, Icon::LoadTemplate, "Load a toolpath template", false, true, 31.0).clicked() { self.load_template() }
+            if theme::button(ui, Icon::SaveTemplate, "Save ticked toolpaths as a template", false, some, 31.0).clicked() { self.save_template() }
+            if theme::button(ui, Icon::Sheet, "Create a job sheet", false, some && !self.busy(), 31.0).clicked() { self.job_sheet() }
         });
         ui.separator();
         let mut all = some && self.doc.toolpaths.iter().all(|t| t.visible);
@@ -393,17 +404,59 @@ impl App {
         card(ui, "", |ui| {
             ui.horizontal(|ui| { ui.strong("Tool:"); ui.label(&tool.name); });
             ui.horizontal(|ui| { if ui.button("Select...").clicked() { db = Some(()) } ui.weak(format!("{:.0} {}/min   {:.0} rpm", tool.feed / u.scale(), u.label(), tool.rpm)); });
-            if let Operation::Profile { depth, .. } | Operation::Pocket { depth, .. } | Operation::Engrave { depth, .. } = f.op { ui.label(format!("Passes: {}", (depth / tool.pass_depth - 1e-9).ceil().max(1.0))); }
+            if let Operation::Profile { depth, .. } | Operation::Pocket { depth, .. } | Operation::Engrave { depth, .. } = f.op { let last = matches!(f.op, Operation::Profile { side: Side::Outside | Side::Inside, finish, .. } if finish.last > 0.0); ui.label(format!("Passes: {}{}", (depth / tool.pass_depth - 1e-9).ceil().max(1.0), if last { " + last pass" } else { "" })); }
         });
         match &mut f.op {
-            Operation::Profile { side, climb, allowance, ramp, tabs, tab_len, tab_height, .. } => {
+            Operation::Profile { side, climb, allowance, ramp, tabs, tab_len, tab_height, finish: x, .. } => {
                 card(ui, "Machine Vectors", |ui| {
                     for (n, s) in [("Outside / Right", Side::Outside), ("Inside / Left", Side::Inside), ("On", Side::On)] { ui.radio_value(side, s, n); }
                     direction(ui, climb);
                     grid(ui, "al", |ui| l(ui, "Allowance offset", allowance));
                 });
+                if *side != Side::On { card(ui, "", |ui| {
+                    let mut on = x.last > 0.0;
+                    if ui.checkbox(&mut on, RichText::new("Do separate last pass").strong()).on_hover_text("Leaves a little material, then cleans the edge in one full-depth pass").changed() { x.last = if on { (tool.diameter * 0.08).min(0.5) } else { 0.0 } }
+                    if on { grid(ui, "last", |ui| { row(ui, "Allowance", |ui| length(ui, &mut x.last, u, 0.01..=tool.radius())); }); ui.checkbox(&mut x.last_reverse, "Reverse direction"); }
+                }) }
                 card(ui, "", |ui| { let mut on = *tabs > 0; if ui.checkbox(&mut on, RichText::new("Add tabs to toolpath").strong()).changed() { *tabs = if on { 4 } else { 0 } } if on { grid(ui, "tabs", |ui| { row(ui, "Number", |ui| ui.add(DragValue::new(tabs).range(1..=100))); l(ui, "Length", tab_len); l(ui, "Thickness", tab_height) }) } });
-                card(ui, "", |ui| { let mut on = *ramp > 0.0; if ui.checkbox(&mut on, RichText::new("Add ramps to toolpath").strong()).changed() { *ramp = if on { 20.0 } else { 0.0 } } if on { grid(ui, "ramp", |ui| { row(ui, "Distance", |ui| length(ui, ramp, u, 0.1..=1000.0)); }) } });
+                card(ui, "", |ui| {
+                    ui.horizontal(|ui| for (i, n) in ["Ramps", "Leads", "Order"].into_iter().enumerate() { if ui.selectable_label(f.tab == i as u8, n).clicked() { f.tab = i as u8 } });
+                    ui.separator();
+                    match f.tab {
+                        0 => {
+                            let mut on = *ramp > 0.0;
+                            if ui.checkbox(&mut on, "Add ramps to toolpath").on_hover_text("Slopes down into the material instead of plunging").changed() { *ramp = if on { 20.0 } else { 0.0 } }
+                            if !on { return }
+                            ui.horizontal(|ui| for (n, r) in [("Smooth", Ramp::Smooth), ("Zig Zag", Ramp::ZigZag), ("Spiral", Ramp::Spiral)] { ui.radio_value(&mut x.ramp, r, n); });
+                            if x.ramp == Ramp::Spiral { ui.weak("Comes down steadily all the way round, then makes a flat lap."); return }
+                            let mut by_angle = x.ramp_angle.is_some();
+                            let was = by_angle;
+                            ui.horizontal(|ui| { ui.radio_value(&mut by_angle, false, "Distance"); ui.radio_value(&mut by_angle, true, "Angle"); });
+                            if by_angle != was { x.ramp_angle = by_angle.then_some(10.0) }
+                            grid(ui, "ramp", |ui| match &mut x.ramp_angle { Some(a) => { row(ui, "Angle", |ui| ui.add(DragValue::new(a).range(0.5..=60.0).suffix("\u{b0}"))); } None => { row(ui, "Distance", |ui| length(ui, ramp, u, 0.1..=1000.0)); } });
+                        }
+                        1 if *side == Side::On => { ui.weak("Leads need a cut on the outside or inside of the vectors."); }
+                        1 => {
+                            let mut on = x.lead != Lead::None;
+                            if ui.checkbox(&mut on, "Add lead in").on_hover_text("Starts in the waste, so no entry mark is left on the part").changed() { x.lead = if on { Lead::Circular { radius: 5.0 } } else { Lead::None }; if x.lead_len <= 0.0 { x.lead_len = 5.0 } x.lead_out = on }
+                            if !on { return }
+                            let mut round = matches!(x.lead, Lead::Circular { .. });
+                            let was = round;
+                            ui.horizontal(|ui| { ui.radio_value(&mut round, false, "Straight line"); ui.radio_value(&mut round, true, "Circular"); });
+                            if round != was { x.lead = if round { Lead::Circular { radius: 5.0 } } else { Lead::Straight { angle: 45.0 } } }
+                            grid(ui, "lead", |ui| {
+                                match &mut x.lead { Lead::Straight { angle } => { row(ui, "Angle", |ui| ui.add(DragValue::new(angle).range(0.0..=90.0).suffix("\u{b0}"))); } Lead::Circular { radius } => { row(ui, "Radius", |ui| length(ui, radius, u, 0.1..=500.0)); } Lead::None => {} }
+                                row(ui, "Lead length", |ui| length(ui, &mut x.lead_len, u, 0.1..=500.0));
+                                ui.label("Overcut").on_hover_text("Carries on past the start point before leaving"); length(ui, &mut x.overcut, u, 0.0..=500.0); ui.end_row();
+                            });
+                            ui.checkbox(&mut x.lead_out, "Add lead out");
+                        }
+                        _ => {
+                            for (n, o) in [("Shortest path", Order::Shortest), ("Vector selection order", Order::Selection), ("Left to right", Order::LeftToRight), ("Bottom to top", Order::BottomToTop)] { ui.radio_value(&mut x.order, o, n); }
+                            ui.weak("Holes are always cut before the outline around them.");
+                        }
+                    }
+                });
             }
             Operation::Pocket { fill, angle, climb, allowance, skip_tight, .. } => card(ui, "Clear Pocket", |ui| {
                 ui.horizontal(|ui| { ui.radio_value(fill, Fill::Offset, "Offset"); ui.radio_value(fill, Fill::Raster, "Raster"); });

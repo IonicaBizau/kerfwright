@@ -1,6 +1,6 @@
 [package]
 name = "kerfwright"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
@@ -10,7 +10,7 @@ dirs = "7.0.0"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "accesskit", "clipboard", "default_fonts", "links", "wayland", "x11"] }
 glow = "0.17"
 image = "0.25.10"
-kerf-core = { version = "0.1.0", path = "../kerf-core" }
+kerf-core = { version = "0.2.0", path = "../kerf-core" }
 kurbo = "0.13.2"
 rayon = "1.12.0"
 rfd = "0.18.0"

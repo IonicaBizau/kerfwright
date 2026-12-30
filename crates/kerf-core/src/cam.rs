@@ -1,7 +1,7 @@
 use crate::{doc::Document, geom::{self, Contour, Walls}, relief, tools::{Cutter, Tool}, vcarve};
 use anyhow::{Result, bail, ensure};
 use geo::{BooleanOps, MultiPolygon};
-use kurbo::{Affine, Point, Shape as _};
+use kurbo::{Affine, Point, Shape as _, Vec2};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -18,9 +18,27 @@ pub enum Side { Outside, Inside, On }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Fill { Offset, Raster }
 
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Ramp { #[default] Smooth, ZigZag, Spiral }
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Lead { #[default] None, Straight { angle: f64 }, Circular { radius: f64 } }
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub enum Order { #[default] Shortest, Selection, LeftToRight, BottomToTop }
+/// Finer control over profile cuts. The defaults change nothing.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finish {
+    /// Material left for a final full-depth pass. Zero means no separate pass.
+    pub last: f64, pub last_reverse: bool,
+    pub ramp: Ramp, /// Slope in degrees. Replaces the ramp distance.
+    pub ramp_angle: Option<f64>,
+    pub lead: Lead, pub lead_len: f64, pub lead_out: bool, pub overcut: f64,
+    pub order: Order,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Operation {
-    Profile { side: Side, start: f64, depth: f64, climb: bool, allowance: f64, ramp: f64, tabs: u32, tab_len: f64, tab_height: f64 },
+    Profile { side: Side, start: f64, depth: f64, climb: bool, allowance: f64, ramp: f64, tabs: u32, tab_len: f64, tab_height: f64, #[serde(default)] finish: Finish },
     Pocket { start: f64, depth: f64, fill: Fill, angle: f64, climb: bool, allowance: f64,
         /// Pass over areas too tight for the tool instead of refusing; another cutter finishes them.
         #[serde(default)] skip_tight: bool },
@@ -115,44 +133,150 @@ fn order(mut cs: Vec<Contour>, from: Point) -> Vec<Contour> {
     out
 }
 
-struct Tabs { n: u32, width: f64, top: f64 }
-
-/// One lap at `z`, entering along a ramp from `z0`, with tabs lifted to `tabs.top`.
-fn lap(c: &Contour, z0: f64, z: f64, ramp: f64, tabs: &Tabs) -> Vec<P3> {
-    let total = c.length();
-    let ramp = if c.closed { ramp.min(total) } else { 0.0 };
-    let tab = |s: f64| tabs.n > 0 && { let g = total / tabs.n as f64; let u = s.rem_euclid(g) - g / 2.0; u.abs() < tabs.width / 2.0 - 1e-7 };
-    let height = |s: f64| { let b = if s < ramp { z0 + (z - z0) * s / ramp } else { z }; if tab(s) { b.max(tabs.top) } else { b } };
-    let mut stops = vec![0.0];
-    let end = total + ramp;
-    let mut s = 0.0;
-    let n = c.pts.len();
-    let mut knots = vec![(0.0, c.pts[0])];
-    for i in 1..if c.closed { n + 1 } else { n } { s += c.pts[i - 1].distance(c.pts[i % n]); knots.push((s, c.pts[i % n])) }
-    for k in 0..2 { stops.extend(knots.iter().map(|q| q.0 + total * k as f64)) }
-    stops.push(ramp); stops.push(end);
-    if tabs.n > 0 {
-        let g = total / tabs.n as f64;
-        for i in 0..tabs.n * 2 { for d in [-0.5, 0.5] { stops.push(g * (i as f64 + 0.5) + d * tabs.width) } }
-    }
-    stops.retain(|v| (0.0..=end + 1e-9).contains(v));
-    stops.sort_by(f64::total_cmp);
-    stops.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
-    let at = |s: f64| {
-        let u = if s > total + 1e-9 { s - total } else { s.min(total) };
-        let i = knots.partition_point(|k| k.0 < u).clamp(1, knots.len() - 1);
-        let (a, b) = (knots[i - 1], knots[i]);
-        if b.0 > a.0 { a.1.lerp(b.1, (u - a.0) / (b.0 - a.0)) } else { b.1 }
+/// Puts paths in the chosen order. `rank` gives a path's place in the selection.
+fn arrange(cs: Vec<Contour>, from: Point, by: Order, rank: impl Fn(&Contour) -> usize) -> Vec<Contour> {
+    let low = |c: &Contour, f: fn(&Point) -> f64| c.pts.iter().map(f).fold(f64::MAX, f64::min);
+    let mut v: Vec<(f64, Contour)> = match by {
+        Order::Shortest => return order(cs, from),
+        Order::Selection => cs.into_iter().map(|c| (rank(&c) as f64, c)).collect(),
+        Order::LeftToRight => cs.into_iter().map(|c| (low(&c, |p| p.x), c)).collect(),
+        Order::BottomToTop => cs.into_iter().map(|c| (low(&c, |p| p.y), c)).collect(),
     };
-    let mut out = vec![];
-    if stops.len() < 2 { return out }
-    for w in stops.windows(2) {
-        // Sample just inside each span so vertical tab walls stay vertical.
-        let e = (w[1] - w[0]) * 1e-6;
-        out.push((at(w[0]), height(w[0] + e)));
-        out.push((at(w[1]), height(w[1] - e)));
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut at = from;
+    v.into_iter().map(|(_, c)| { let c = order(vec![c], at).remove(0); at = if c.closed { c.pts[0] } else { c.pts[c.pts.len() - 1] }; c }).collect()
+}
+
+/// A contour measured along its length. Closed ones can be followed for several laps.
+struct Track { knots: Vec<(f64, Point)>, total: f64, closed: bool }
+impl Track {
+    fn new(c: &Contour) -> Self {
+        let n = c.pts.len();
+        let mut s = 0.0;
+        let mut knots = vec![(0.0, c.pts[0])];
+        for i in 1..if c.closed { n + 1 } else { n } { s += c.pts[i - 1].distance(c.pts[i % n]); knots.push((s, c.pts[i % n])) }
+        Track { knots, total: s, closed: c.closed }
     }
+    fn span(&self, mut s: f64) -> (f64, usize) {
+        while s > self.total + 1e-9 && self.closed { s -= self.total }
+        let s = s.min(self.total);
+        (s, self.knots.partition_point(|k| k.0 < s).clamp(1, self.knots.len() - 1))
+    }
+    fn at(&self, s: f64) -> Point {
+        let (s, i) = self.span(s);
+        let (a, b) = (self.knots[i - 1], self.knots[i]);
+        if b.0 > a.0 { a.1.lerp(b.1, (s - a.0) / (b.0 - a.0)) } else { b.1 }
+    }
+    /// Nearest place on the contour: distance away, and distance along.
+    fn nearest(&self, p: Point) -> (f64, f64) {
+        self.knots.windows(2).map(|w| {
+            let d = w[1].1 - w[0].1;
+            let t = if d.hypot2() > 0.0 { ((p - w[0].1).dot(d) / d.hypot2()).clamp(0.0, 1.0) } else { 0.0 };
+            (p.distance(w[0].1.lerp(w[1].1, t)), w[0].0 + (w[1].0 - w[0].0) * t)
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
+    }
+    /// How far apart two places are, the short way round.
+    fn gap(&self, a: f64, b: f64) -> f64 { if self.closed { let u = (a - b).rem_euclid(self.total); u.min(self.total - u) } else { (a - b).abs() } }
+    /// Follows the contour from its start to `end`, lifted over tabs.
+    fn walk(&self, end: f64, tabs: &Tabs, height: impl Fn(f64) -> f64) -> Vec<P3> {
+        let height = |s: f64| { let b = height(s); if tabs.at.iter().any(|m| self.gap(s, *m) < tabs.width / 2.0 - 1e-7) { b.max(tabs.top) } else { b } };
+        let mut stops = vec![0.0, end];
+        for k in -1..4 {
+            let base = self.total * k as f64;
+            stops.extend(self.knots.iter().map(|q| q.0 + base));
+            for m in &tabs.at { for d in [-0.5, 0.5] { stops.push(m + base + d * tabs.width) } }
+        }
+        stops.retain(|v| (0.0..=end + 1e-9).contains(v));
+        stops.sort_by(f64::total_cmp);
+        stops.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
+        let mut out: Vec<P3> = vec![];
+        for w in stops.windows(2) {
+            // Sample just inside each span so vertical tab walls stay vertical.
+            let e = (w[1] - w[0]) * 1e-6;
+            let z = height(w[0] + e);
+            // On a slope the two samples differ by a hair; keep one point there.
+            if out.last().is_none_or(|q| (q.1 - z).abs() > 1e-3) { out.push((self.at(w[0]), z)) }
+            out.push((self.at(w[1]), height(w[1] - e)));
+        }
+        out
+    }
+}
+/// Tab centres measured along a contour.
+struct Tabs { at: Vec<f64>, width: f64, top: f64 }
+
+/// Appends a path that carries on from the end of `a`, without repeating the point where they meet.
+fn join(a: &mut Vec<P3>, b: Vec<P3>) {
+    let same = matches!((a.last(), b.first()), (Some(p), Some(q)) if p.0.distance(q.0) < 1e-6 && (p.1 - q.1).abs() < 1e-3);
+    a.extend(b.into_iter().skip(same as usize));
+}
+
+/// Every pass over one contour, from `start` down through `levels`.
+fn passes(k: &Track, start: f64, levels: &[f64], ramp: f64, f: &Finish, tabs: &Tabs) -> Vec<Vec<P3>> {
+    let none = Tabs { at: vec![], ..*tabs };
+    let over = if k.closed { f.overcut.min(k.total) } else { 0.0 };
+    let mut top = -start;
+    let mut out = vec![];
+    let mut spiral = vec![];
+    for &z in levels {
+        let z0 = std::mem::replace(&mut top, z);
+        let tabs = if z < tabs.top { tabs } else { &none };
+        // Total distance over which to come down.
+        let run = f.ramp_angle.map_or(ramp, |a| (z0 - z) / a.to_radians().tan());
+        match f.ramp {
+            _ if ramp <= 0.0 => out.push(k.walk(k.total + over, tabs, |_| z)),
+            Ramp::Smooth => { let run = if k.closed { run.min(k.total) } else { 0.0 }; out.push(k.walk(k.total + run + over, tabs, |s| if s < run { z0 + (z - z0) * s / run } else { z })) }
+            Ramp::ZigZag => {
+                let far = if f.ramp_angle.is_some() { run / 2.0 } else { run }.min(k.total);
+                let mut v = k.walk(far, tabs, |s| z0 + (z - z0) * s / far / 2.0);
+                let mut back = k.walk(far, tabs, |s| z0 + (z - z0) * (1.0 - s / far / 2.0));
+                back.reverse();
+                join(&mut v, back);
+                join(&mut v, k.walk(k.total + over, tabs, |_| z));
+                out.push(v);
+            }
+            Ramp::Spiral if !k.closed => out.push(k.walk(k.total, tabs, |_| z)),
+            Ramp::Spiral => join(&mut spiral, k.walk(k.total, tabs, |s| z0 + (z - z0) * s / k.total)),
+        }
+    }
+    if !spiral.is_empty() { join(&mut spiral, k.walk(k.total + over, tabs, |_| top)); out.push(spiral) }
     out
+}
+
+/// Curve joining the contour at `p`, travelling along unit vector `t`, coming from the waste side `n`. Ends at `p`.
+fn lead_in(lead: Lead, len: f64, p: Point, t: Vec2, n: Vec2) -> Vec<Point> {
+    match lead {
+        Lead::None => vec![],
+        Lead::Straight { angle } => { let (s, c) = angle.to_radians().sin_cos(); let far = p - t * len * c + n * len * s; (0..=8).map(|i| far.lerp(p, i as f64 / 8.0)).collect() }
+        Lead::Circular { radius } => { let sweep = (len / radius).min(std::f64::consts::PI); let m = p + n * radius; (0..=24).rev().map(|i| { let a = sweep * i as f64 / 24.0; m - n * radius * a.cos() - t * radius * a.sin() }).collect() }
+    }
+}
+
+struct Cutting<'a> { ramp: f64, f: Finish, walls: &'a Walls }
+impl Cutting<'_> {
+    /// Moves a closed contour's start to a place where the leads clear the part and every tab. Returns the leads.
+    fn place(&self, c: &Contour, dist: f64, waste_left: bool, first_drop: f64, tabs: impl Fn(&Track) -> Vec<f64>, width: f64) -> Option<(Contour, Vec<Point>, Vec<Point>)> {
+        let f = &self.f;
+        let n = c.pts.len();
+        let spots = (0..n).flat_map(|i| [Some((i, 0.0)), (c.pts[i].distance(c.pts[(i + 1) % n]) > 1.0).then_some((i, 0.5))]).flatten();
+        let step = (n / 300).max(1);
+        for (i, u) in spots.step_by(step) {
+            let mut v = c.clone();
+            v.pts.rotate_left(i);
+            if u > 0.0 { let m = v.pts[0].lerp(v.pts[1 % n], u); let p = v.pts.remove(0); v.pts.insert(0, m); v.pts.push(p) }
+            let k = Track::new(&v);
+            let run = if self.ramp > 0.0 && f.ramp == Ramp::Smooth { f.ramp_angle.map_or(self.ramp, |a| first_drop / a.to_radians().tan()).min(k.total) } else { 0.0 };
+            let end = run + f.overcut.min(k.total);
+            let dir = |s: f64, back: bool| { let e = (k.total * 1e-4).min(0.01); let (a, b) = if back { (k.at(if s > e { s - e } else { s + k.total - e }), k.at(s)) } else { (k.at(s), k.at(s + e)) }; (b - a).normalize() };
+            let side = |t: Vec2| if waste_left { Vec2::new(-t.y, t.x) } else { Vec2::new(t.y, -t.x) };
+            let (a, b) = (dir(0.0, false), dir(end, true));
+            let enter = lead_in(f.lead, f.lead_len, v.pts[0], a, side(a));
+            let mut leave = if f.lead_out { lead_in(f.lead, f.lead_len, k.at(end), -b, side(b)) } else { vec![] };
+            leave.reverse();
+            let clear = tabs(&k).iter().all(|m| k.gap(*m, 0.0) >= width / 2.0 + f.lead_len && (leave.is_empty() || k.gap(*m, end) >= width / 2.0 + f.lead_len));
+            if clear && enter.iter().chain(&leave).all(|p| self.walls.dist(*p) >= dist - 0.05) { return Some((v, enter, leave)) }
+        }
+        None
+    }
 }
 
 fn flat(c: &Contour, z: f64) -> Vec<P3> {
@@ -235,28 +359,75 @@ pub fn calculate(doc: &Document, op: &Operation, tool: usize, sources: &[u64]) -
     };
     let mut out = Out { moves: vec![], safe: doc.job.safe_z };
     match *op {
-        Operation::Profile { side, start, depth, climb, allowance, ramp, tabs, tab_len, tab_height } => {
+        Operation::Profile { side, start, depth, climb, allowance, ramp, tabs, tab_len, tab_height, finish: f } => {
             check(start, depth)?;
+            let on = side == Side::On;
             let d = t.radius() + allowance;
-            let paths = match side {
+            let last = if on { 0.0 } else { f.last };
+            let lead = if on { Lead::None } else { f.lead };
+            ensure!((0.0..=t.radius()).contains(&last), "The last pass allowance must be between zero and half the cutter diameter.");
+            ensure!(f.overcut >= 0.0 && ramp >= 0.0, "The ramp and overcut distances cannot be negative.");
+            if let Some(a) = f.ramp_angle { ensure!((0.5..=60.0).contains(&a), "The ramp angle must be between 0.5 and 60 degrees.") }
+            if lead != Lead::None { ensure!(f.lead_len > 0.0, "The lead length must be above zero.") }
+            if let Lead::Circular { radius } = lead { ensure!(radius > 0.0, "The lead radius must be above zero.") }
+            let outlines = |d: f64| -> Result<Vec<Contour>> { Ok(match side {
                 Side::On => cs.clone(),
                 Side::Outside => geom::rings(&geom::offset(&area()?, d)),
                 Side::Inside => geom::rings(&geom::offset(&area()?, -d)),
-            };
+            }) };
+            let paths = outlines(d)?;
             ensure!(!paths.is_empty(), "{} is too large to fit inside the selected vectors.", t.name);
             // With a clockwise spindle, climb milling runs outside profiles clockwise.
-            let paths: Vec<Contour> = paths.into_iter().map(|c| direct(c, (side == Side::Outside) == climb && side != Side::On)).collect();
+            let flip = !on && (side == Side::Outside) == climb;
+            let walls = Walls::new(&closed);
+            let each: Vec<Track> = cs.iter().map(Track::new).collect();
+            let rank = |c: &Contour| (0..each.len()).min_by(|a, b| each[*a].nearest(c.pts[0]).0.total_cmp(&each[*b].nearest(c.pts[0]).0)).unwrap_or(0);
+            let cutting = Cutting { ramp, f: Finish { lead, ..f }, walls: &walls };
+            let lv = levels(start, depth, t.pass_depth);
+            let bottom = -(start + depth);
+            let (width, top) = (tab_len + t.diameter, bottom + tab_height);
+            let even = |k: &Track| (0..tabs).map(|i| k.total * (i as f64 + 0.5) / tabs as f64).collect::<Vec<_>>();
             // Inner cut-outs first, while the part is still held by its surroundings.
-            let (inner, outer): (Vec<_>, Vec<_>) = paths.into_iter().partition(|c| { let a = c.signed_area(); (a > 0.0) != ((side == Side::Outside) != climb) && side != Side::On });
-            for group in [inner, outer] {
-                for c in order(group, out.pos().map_or(Point::ZERO, |p| p.0)) {
-                    let bottom = -(start + depth);
-                    let mut prev = -start;
-                    for z in levels(start, depth, t.pass_depth) {
-                        let tb = Tabs { n: if z < bottom + tab_height { tabs } else { 0 }, width: tab_len + t.diameter, top: bottom + tab_height };
-                        out.cut(&lap(&c, prev, z, ramp, &tb));
-                        prev = z;
-                    }
+            let split = |v: Vec<Contour>| -> [Vec<Contour>; 2] { let (a, b) = v.into_iter().partition(|c| !on && c.signed_area() < 0.0); [a, b] };
+            let mut run = |c: Contour, dist: f64, flip: bool, lv: &[f64], marks: &dyn Fn(&Track) -> Vec<f64>| -> Result<Vec<Point>> {
+                let mut c = c;
+                let (mut enter, mut leave) = (vec![], vec![]);
+                if lead != Lead::None && c.closed {
+                    let left = (side == Side::Inside) != flip;
+                    (c, enter, leave) = cutting.place(&c, dist, left, lv.first().map_or(0.0, |z| -start - z), marks, width)
+                        .ok_or_else(|| anyhow::anyhow!("There is no room for the leads{}. Shorten the lead{}.", if tabs > 0 { " between the tabs" } else { "" }, if tabs > 0 { " or use fewer tabs" } else { "" }))?;
+                }
+                let k = Track::new(&c);
+                let tb = Tabs { at: marks(&k), width, top };
+                for mut p in passes(&k, start, lv, ramp, &cutting.f, &tb) {
+                    let (a, b) = (p[0].1, p[p.len() - 1].1);
+                    let mut v: Vec<P3> = enter.iter().map(|q| (*q, a)).collect();
+                    v.append(&mut p);
+                    v.extend(leave.iter().map(|q| (*q, b)));
+                    out.cut(&v);
+                }
+                Ok(tb.at.iter().map(|s| k.at(*s)).collect())
+            };
+            let mut at = Point::ZERO;
+            let rough = if last > 0.0 { split(outlines(d + last)?) } else { split(paths.clone()) };
+            for (group, fine) in rough.into_iter().zip(split(paths)) {
+                let mut marks = vec![];
+                let group: Vec<Contour> = group.into_iter().map(|c| direct(c, flip)).collect();
+                let done: Vec<Track> = group.iter().map(Track::new).collect();
+                for c in arrange(group, at, f.order, rank) { at = c.pts[0]; marks.extend(run(c, d + last, flip, &lv, &even)?) }
+                if last <= 0.0 { continue }
+                let flip = flip != f.last_reverse;
+                let fine: Vec<Contour> = fine.into_iter().map(|c| direct(c, flip)).collect();
+                let tracks: Vec<Track> = fine.iter().map(Track::new).collect();
+                // Each tab belongs to the finished edge beside it, so both passes leave the same tabs.
+                let home = |p: Point| tracks.iter().map(|k| k.nearest(p).0).fold(f64::MAX, f64::min);
+                for c in arrange(fine.clone(), at, f.order, rank) {
+                    at = c.pts[0];
+                    // Where the rough passes could not reach, the material is still solid, so step down again.
+                    let open = c.pts.iter().all(|p| done.iter().any(|k| k.nearest(*p).0 <= last * 3.0 + 0.1));
+                    let mine: Vec<Point> = marks.iter().copied().filter(|p| Track::new(&c).nearest(*p).0 <= home(*p) + 1e-6).collect();
+                    let near = |k: &Track| if mine.is_empty() { even(k) } else { mine.iter().map(|p| k.nearest(*p).1).collect() };
+                    run(c, d, flip, if open { &lv[lv.len() - 1..] } else { &lv }, &near)?;
                 }
             }
         }

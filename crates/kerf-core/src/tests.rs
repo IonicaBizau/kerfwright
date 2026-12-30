@@ -8,7 +8,7 @@ fn simulate(d: &Document, m: &[Move], tool: usize) -> Field { let mut f = sim::s
 fn no_rapid_in_stock(m: &[Move]) {
     for w in m.windows(2) { if w[1].kind == Kind::Rapid && (w[0].x, w[0].y) != (w[1].x, w[1].y) { assert!(w[0].z > 0.0 && w[1].z > 0.0, "rapid through stock {w:?}") } }
 }
-fn profile(tabs: u32, ramp: f64) -> Operation { Operation::Profile { side: Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp, tabs, tab_len: 6.0, tab_height: 3.0 } }
+fn profile(tabs: u32, ramp: f64) -> Operation { Operation::Profile { side: Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp, tabs, tab_len: 6.0, tab_height: 3.0, finish: Default::default() } }
 
 #[test] fn outside_profile_keeps_part_whole() {
     let mut d = doc();
@@ -299,4 +299,110 @@ fn male_index(f: &Field, p: Point) -> usize { (p.y / f.cell) as usize * f.nx + (
     d.job.width = 100.0;
     assert!(create(&mut d, &ids, &Kind::Straight { depth: 5.0, gap: 0.1, tool: 1 }, false).is_err());
     assert_eq!(n, (d.shapes.len(), d.toolpaths.len()));
+}
+
+fn finished(side: Side, tabs: u32, ramp: f64, finish: Finish) -> Operation { Operation::Profile { side, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp, tabs, tab_len: 6.0, tab_height: 3.0, finish } }
+/// Cuts a 40 mm square (or L shape) and checks the part is whole, its edge is fully cut, and tabs still hold it.
+#[test] fn ramps_leads_and_last_pass_cut_the_same_part() {
+    let square = make::rect(Rect::new(30.0, 20.0, 70.0, 60.0), 0.0);
+    let ell = kurbo::BezPath::from_svg("M30 20H70V40H50V60H30Z").unwrap();
+    let leads = [Lead::None, Lead::Straight { angle: 45.0 }, Lead::Circular { radius: 4.0 }];
+    use rayon::prelude::*;
+    let mut cases = vec![];
+    for shape in [&square, &ell] { for side in [Side::Outside, Side::Inside] { for ramp in [Ramp::Smooth, Ramp::ZigZag, Ramp::Spiral] { for lead in leads { for last in [0.0, 0.5] { for rev in [false, true] { cases.push((shape, side, ramp, lead, last, rev)) } } } } } }
+    cases.par_iter().for_each(|&(shape, side, ramp, lead, last, rev)| {
+        let mut d = doc();
+        let id = d.add("r", shape.clone(), 0);
+        let f = Finish { last, last_reverse: rev, ramp, lead, lead_len: 3.0, lead_out: true, overcut: if rev { 2.0 } else { 0.0 }, ..Default::default() };
+        let what = format!("{side:?} {f:?}");
+        let m = calculate(&d, &finished(side, 2, 20.0, f), 1, &[id]).unwrap_or_else(|e| panic!("{e}: {what}"));
+        no_rapid_in_stock(&m);
+        // With ramps nothing plunges straight into the material, except down the side of a tab.
+        for w in m.windows(2) { if w[1].kind == Kind::Plunge && w[0].z < 0.0 { assert!(w[0].z - w[1].z < 1e-5 || (w[0].z + 15.0).abs() < 1e-5, "plunge {w:?} {what}") } }
+        let cut = simulate(&d, &m, 1);
+        let walls = geom::Walls::new(&d.contours(&[id]));
+        let area = geom::region(&d.contours(&[id]));
+        let (mut through, mut held) = (0, 0);
+        for i in 0..cut.z.len() {
+            let p = cut.pos(i);
+            let waste = geom::inside(&area, p) == (side == Side::Inside);
+            let l = walls.dist(p);
+            if !waste && l > 0.06 { assert_eq!(cut.z[i], 0.0, "gouge at {p:?} {what}") }
+            // Right beside the edge, clear of corners.
+            if waste && (1.3..1.7).contains(&l) { if cut.z[i] < -17.99 { through += 1 } else { assert!(cut.z[i] <= -14.99 || side == Side::Inside, "uncut at {p:?}: {} {what}", cut.z[i]); held += 1 } }
+        }
+        let all = (through + held) as f64;
+        assert!(held as f64 > all * 0.05 && (held as f64) < all * 0.25, "{held} of {all} held by tabs {what}");
+    });
+}
+#[test] fn last_pass_is_thin_and_never_cuts_solid_material() {
+    let mut d = doc();
+    let id = d.add("r", make::rect(Rect::new(30.0, 20.0, 70.0, 60.0), 0.0), 0);
+    let f = Finish { last: 0.5, ..Default::default() };
+    let m = run(&d, finished(Side::Outside, 0, 0.0, f), 0, &[id]);
+    // Rough passes run half a millimetre further out, then one lap at full depth on the line.
+    let left = |z: f64| m.iter().filter(|q| (q.z - z).abs() < 1e-6).map(|q| q.x).fold(f64::MAX, f64::min);
+    assert!((left(-3.0) - 26.5).abs() < 0.03 && (left(-15.0) - 26.5).abs() < 0.03);
+    assert!(m.iter().filter(|q| q.z < -17.9).any(|q| (q.x - 27.0).abs() < 0.01));
+    assert!(!m.iter().any(|q| q.z < -0.1 && q.z > -17.9 && (q.x - 27.0).abs() < 0.01 && q.y > 25.0 && q.y < 55.0));
+    // The rough passes do not fit this slot, so the final size must step down instead of diving to full depth.
+    let slot = d.add("slot", make::rect(Rect::new(10.0, 5.0, 60.0, 11.5), 0.0), 0);
+    let m = run(&d, finished(Side::Inside, 0, 0.0, f), 0, &[slot]);
+    let mut z: Vec<i64> = m.iter().filter(|q| q.z < 0.0).map(|q| (q.z * 1000.0).round() as i64).collect();
+    z.sort(); z.dedup();
+    assert_eq!(z, [-18000, -15000, -12000, -9000, -6000, -3000]);
+}
+#[test] fn ramp_angle_and_cutting_order() {
+    let mut d = doc();
+    let ids: Vec<u64> = [(70.0, 10.0), (10.0, 50.0), (40.0, 30.0)].map(|(x, y)| d.add("r", make::rect(Rect::new(x, y, x + 12.0, y + 12.0), 0.0), 0)).into();
+    for ramp in [Ramp::Smooth, Ramp::ZigZag] {
+        let m = run(&d, finished(Side::Outside, 0, 10.0, Finish { ramp, ramp_angle: Some(10.0), ..Default::default() }), 1, &ids[..1]);
+        let steep = m.windows(2).filter(|w| w[1].kind == Kind::Cut && w[1].z < w[0].z - 1e-9).map(|w| ((w[0].z - w[1].z) / Point::new(w[0].x, w[0].y).distance(Point::new(w[1].x, w[1].y))).atan().to_degrees()).fold(0.0, f64::max);
+        assert!((steep - 10.0).abs() < 0.1, "{steep}");
+    }
+    let first = |order| {
+        let m = run(&d, finished(Side::Outside, 0, 0.0, Finish { order, ..Default::default() }), 1, &ids);
+        let mut v: Vec<usize> = m.iter().filter(|q| q.z < 0.0).map(|q| if q.x < 30.0 { 1 } else if q.x < 60.0 { 2 } else { 0 }).collect();
+        v.dedup(); v
+    };
+    assert_eq!(first(Order::Selection), [0, 1, 2]);
+    assert_eq!(first(Order::LeftToRight), [1, 2, 0]);
+    assert_eq!(first(Order::BottomToTop), [0, 2, 1]);
+    // Leads that cannot fit are refused, not squeezed in.
+    let e = calculate(&d, &finished(Side::Inside, 0, 0.0, Finish { lead: Lead::Straight { angle: 90.0 }, lead_len: 30.0, ..Default::default() }), 1, &ids).unwrap_err();
+    assert!(e.to_string().contains("no room"), "{e}");
+}
+#[test] fn older_projects_without_finish_options_open() {
+    let new = serde_json::to_value(profile(2, 5.0)).unwrap();
+    let mut old = new.clone();
+    old["Profile"].as_object_mut().unwrap().remove("finish").unwrap();
+    assert_eq!(serde_json::from_value::<Operation>(old).unwrap(), profile(2, 5.0));
+}
+#[test] fn templates_and_job_sheet() {
+    use crate::{sheet, template, tools::Cutter};
+    let mut d = doc();
+    let id = d.add("r", make::rect(Rect::new(30.0, 20.0, 70.0, 60.0), 0.0), 0);
+    d.tools[0].name = "My <mill>".into();
+    d.tools[0].feed = 1234.0;
+    let op = finished(Side::Outside, 3, 10.0, Finish { last: 0.3, ..Default::default() });
+    assert!(template::save(&d).is_err() && sheet::html(&d, "x").is_err());
+    d.toolpaths.push(Toolpath { name: "Cut & go".into(), op: op.clone(), tool: 0, sources: vec![id], visible: true, moves: Default::default(), stale: true });
+    assert!(sheet::html(&d, "x").is_err(), "uncalculated paths must be refused");
+    let bytes = template::save(&d).unwrap();
+    // Another project: the tool is added once, and the vectors come from the same layer name or the selection.
+    let mut e = doc();
+    assert!(template::load(&mut e, &bytes, &[]).is_err());
+    assert!(e.toolpaths.is_empty() && e.tools.len() == doc().tools.len());
+    let other = e.add("o", make::circle(Point::new(50.0, 40.0), 15.0), 0);
+    assert_eq!(template::load(&mut e, &bytes, &[]).unwrap(), 1);
+    assert_eq!(template::load(&mut e, &bytes, &[other]).unwrap(), 1);
+    assert_eq!(e.tools.len(), doc().tools.len() + 1);
+    let t = &e.toolpaths[1];
+    assert_eq!((&t.op, &t.sources[..], e.tools[t.tool].feed, e.tools[t.tool].cutter, t.stale), (&op, &[other][..], 1234.0, Cutter::EndMill, true));
+    assert!(template::load(&mut e, b"{}", &[]).is_err());
+    let m = run(&d, op, 0, &[id]);
+    d.toolpaths[0].moves = Arc::new(m); d.toolpaths[0].stale = false;
+    let h = sheet::html(&d, "Job <1>").unwrap();
+    for s in ["Job &lt;1&gt;", "Cut &amp; go", "My &lt;mill&gt;", "3 tabs, last pass", "18 mm", "1234 / 600 mm/min"] { assert!(h.contains(s), "{s}") }
+    assert!(!h.contains("<mill>"));
 }

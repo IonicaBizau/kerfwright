@@ -106,12 +106,12 @@ fn near(a: Rect, b: (f64, f64, f64, f64)) { assert!([a.x0 - b.0, a.y0 - b.1, a.x
     for v in [Views::Flat, Views::Solid, Views::Side, Views::Stack] { u.app.views = v; for _ in 0..3 { u.frame(vec![]) } }
     u.app.views = Views::Flat;
     for l in [Left::Drawing, Left::Layers, Left::Components, Left::Clipart] { u.app.left = l; for _ in 0..3 { u.frame(vec![]) } }
-    for i in 0..7 { u.app.new_toolpath(i); for _ in 0..3 { u.frame(vec![]) } }
+    for i in 0..7 { u.app.new_toolpath(i); for t in 0..3 { u.app.form.tab = t; for _ in 0..3 { u.frame(vec![]) } } }
     for p in [Page::List, Page::Preview, Page::Save] { u.app.open_page(p); for _ in 0..3 { u.frame(vec![]) } }
     for (t, _, _) in Tool::ALL { u.app.pick_tool(t); for _ in 0..3 { u.frame(vec![]) } assert!(u.app.tool == t); }
     u.app.pick_tool(Tool::Select);
     use Dialog::*;
-    for d in [Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Unsaved(After::New)] { u.app.open(d); for _ in 0..3 { u.frame(vec![]) } assert!(u.app.dialog == d, "{d:?}"); }
+    for d in [Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Options, Donate("Thanks"), Unsaved(After::New)] { u.app.open(d); for _ in 0..3 { u.frame(vec![]) } assert!(u.app.dialog == d, "{d:?}"); }
 }
 #[test] fn arrays_booleans_and_alignment() {
     let mut u = Ui::new(false);
@@ -275,4 +275,70 @@ fn near(a: Rect, b: (f64, f64, f64, f64)) { assert!([a.x0 - b.0, a.y0 - b.1, a.x
     u.key(Key::F9, Modifiers::NONE);
     near(u.box_(0), (120.0, 90.0, 140.0, 110.0));
     near(u.box_(1), (160.0, 90.0, 180.0, 110.0));
+}
+
+#[test] fn profile_options_and_template_from_the_interface() {
+    let mut u = Ui::new(false);
+    let id = u.app.doc.add("r", kerf_core::doc::make::rect(Rect::new(100.0, 60.0, 180.0, 120.0), 0.0), 0);
+    u.app.sel = vec![id];
+    u.press("Profile toolpath: cut outside, inside or on vectors");
+    u.press("Do separate last pass");
+    u.press("Reverse direction");
+    u.press("Add ramps to toolpath");
+    u.press("Zig Zag");
+    u.press("Leads");
+    u.press("Add lead in");
+    u.press("Straight line");
+    u.press("Order");
+    u.press("Left to right");
+    u.press("Calculate");
+    u.settle();
+    use kerf_core::cam::*;
+    let t = u.app.doc.toolpaths[0].clone();
+    assert!(!t.stale, "{}", u.app.status.0);
+    let Operation::Profile { finish: f, ramp, .. } = t.op else { panic!() };
+    assert!(f.last > 0.0 && f.last_reverse && ramp > 0.0 && f.lead_out);
+    assert_eq!((f.ramp, f.order), (Ramp::ZigZag, Order::LeftToRight));
+    assert!(matches!(f.lead, Lead::Straight { .. }));
+    u.press("Close");
+    let b = kerf_core::template::save(&u.app.doc).unwrap();
+    u.app.apply_template(&b);
+    u.settle();
+    assert_eq!(u.app.doc.toolpaths.len(), 2);
+    assert!(u.app.doc.toolpaths.iter().all(|t| !t.stale));
+    // Adding a template is one undo step.
+    u.key(Key::Z, Modifiers::COMMAND);
+    assert_eq!(u.app.doc.toolpaths.len(), 1);
+}
+
+#[test] fn donation_prompts_can_be_switched_off_for_good() {
+    let dir = std::env::temp_dir().join(format!("kerfwright-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let file = dir.join("settings.json");
+    let start = || { let ctx = egui::Context::default(); let app = App::new(&ctx, Start { settings: Some(file.clone()), ..Default::default() }); let mut u = Ui { ctx, app, t: 0.0 }; for _ in 0..4 { u.frame(vec![]) } u };
+    let asking = |u: &Ui| matches!(u.app.dialog, Dialog::Donate(_));
+    let mut u = start();
+    assert!(asking(&u), "asks at first start");
+    u.press("Not now");
+    assert!(u.app.dialog == Dialog::None);
+    let mut u = start();
+    assert!(!asking(&u), "only the first start asks");
+    // A prompt never replaces an open form.
+    u.app.open(Dialog::Job);
+    u.app.request_donation("x");
+    for _ in 0..3 { u.frame(vec![]) }
+    assert!(u.app.dialog == Dialog::Job);
+    u.press("OK");
+    for _ in 0..4 { u.frame(vec![]) }
+    assert!(asking(&u));
+    u.press("Don't ask again");
+    u.press("Not now");
+    u.app.request_donation("x");
+    for _ in 0..3 { u.frame(vec![]) }
+    assert!(u.app.dialog == Dialog::None);
+    let mut u = start();
+    u.app.preview_finished();
+    for _ in 0..3 { u.frame(vec![]) }
+    assert!(u.app.dialog == Dialog::None && !u.app.ask_donation, "stays off after a restart");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

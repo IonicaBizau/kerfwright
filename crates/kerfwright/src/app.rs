@@ -12,14 +12,18 @@ pub enum Left { Drawing, Layers, Components, Clipart }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page { List, Form, Preview, Save }
 #[derive(Default)]
-pub struct Start { pub file: Option<PathBuf>, pub demo: bool, pub stage: Option<String>, pub shot: Option<PathBuf> }
+pub struct Start { pub file: Option<PathBuf>, pub demo: bool, pub stage: Option<String>, pub shot: Option<PathBuf>,
+    /// Where preferences are kept. Without it nothing is remembered and no donation prompt appears.
+    pub settings: Option<PathBuf> }
+pub const DONATE: &str = "https://paypal.me/ionicabizau";
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum After { New, Open, Quit }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Dialog { None, Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Unsaved(After) }
+pub enum Dialog { None, Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Options, /// The reason for asking.
+    Donate(&'static str), Unsaved(After) }
 impl Dialog {
     /// Windows that block the drawing. Everything else opens in the design panel.
-    pub fn modal(self) -> bool { matches!(self, Dialog::Tools | Dialog::About | Dialog::Shortcuts | Dialog::Unsaved(_)) }
+    pub fn modal(self) -> bool { matches!(self, Dialog::Tools | Dialog::About | Dialog::Shortcuts | Dialog::Options | Dialog::Donate(_) | Dialog::Unsaved(_)) }
 }
 /// Tools being edited, each with its index in the project, so Cancel can discard the changes.
 pub struct ToolDraft { pub tools: Vec<(Option<usize>, kerf_core::tools::Tool)>, pub at: usize, pub pick: bool }
@@ -32,7 +36,8 @@ struct Batch { rev: u64, rx: mpsc::Receiver<(usize, anyhow::Result<Vec<Move>>)>,
 
 pub struct App {
     pub doc: Document, pub base: Document, pub undo: Vec<Document>, pub redo: Vec<Document>, pub rev: u64, base_rev: u64, saved_rev: u64,
-    pub path: Option<PathBuf>, pub sel: Vec<u64>, pub views: Views, pub left: Left, pub left_open: bool, pub right_open: bool, pub page: Page, pub show_grid: bool, pub show_paths: bool, pub zoom_to: Option<Rect>, pub entry: [f64; 4], pub linked: bool, pub relative: bool, pub angle: f64, pub ring: (u32, f64), pub fillet: f64, pub job_was: Option<Job>, pub draft_tools: Option<ToolDraft>, pub tool: Tool, pub layer: usize,
+    pub path: Option<PathBuf>, pub sel: Vec<u64>, pub views: Views, pub left: Left, pub left_open: bool, pub right_open: bool, pub page: Page, pub show_grid: bool, pub show_paths: bool, pub zoom_to: Option<Rect>, pub entry: [f64; 4], pub linked: bool, pub relative: bool, pub angle: f64, pub ring: (u32, f64), pub fillet: f64, pub job_was: Option<Job>, pub draft_tools: Option<ToolDraft>, pub settings: Option<PathBuf>, pub ask_donation: bool, /// A donation prompt waiting until no form is open.
+    pub donate: Option<&'static str>, pub preview_thanked: bool, pub tool: Tool, pub layer: usize,
     pub status: (String, bool), pub dialog: Dialog, pub shelf: Shelf, pub form: Form, pub view: View3d,
     pub pan: egui::Vec2, pub canvas_centre: egui::Pos2, pub zoom: f32, pub fit: bool, pub snap: bool, pub drag: crate::canvas::Drag, pub draft: Vec<Point>, pub cursor: Option<Point>,
     pub cache: (u64, Vec<(u64, Vec<Contour>)>), pub text: TextSpec, pub fonts: Vec<String>, pub sides: usize, pub inner: f64, pub corner: f64,
@@ -54,13 +59,19 @@ impl App {
         let fonts = text::families();
         let family = ["Arial", "Helvetica", "DejaVu Sans", "Liberation Sans"].iter().find(|f| fonts.iter().any(|g| g == *f)).map(|s| s.to_string()).or(fonts.first().cloned()).unwrap_or_default();
         let mut a = App {
-            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], views: Views::Flat, left: Left::Drawing, left_open: true, right_open: true, page: Page::List, show_grid: true, show_paths: true, zoom_to: None, entry: [150.0, 100.0, 50.0, 50.0], linked: true, relative: true, angle: 90.0, ring: (6, 360.0), fillet: 5.0, job_was: None, draft_tools: None, tool: Tool::Select, layer: 0,
+            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], views: Views::Flat, left: Left::Drawing, left_open: true, right_open: true, page: Page::List, show_grid: true, show_paths: true, zoom_to: None, entry: [150.0, 100.0, 50.0, 50.0], linked: true, relative: true, angle: 90.0, ring: (6, 360.0), fillet: 5.0, job_was: None, draft_tools: None, settings: start.settings.clone(), ask_donation: true, donate: None, preview_thanked: false, tool: Tool::Select, layer: 0,
             status: ("Ready".into(), false), dialog: Dialog::None, shelf: Shelf::new(), form: Form::default(), view: View3d::default(), pan: egui::Vec2::ZERO, canvas_centre: egui::Pos2::ZERO, zoom: 2.0, fit: true, snap: true,
             drag: Default::default(), draft: vec![], cursor: None, cache: (0, vec![]), text: TextSpec { text: "Text".into(), family, size: 30.0, bold: false, spacing: 0.0, placement: Affine::IDENTITY.as_coeffs() }, fonts,
             sides: 6, inner: 0.45, corner: 0.0, array: (3, 2, 50.0, 50.0), offset: 5.0, post: 0, clip: vec![], batch: None, nesting: None, nest: NestForm { gap: 8.0, margin: 8.0, turns: 4, copies: 1 }, inlay: InlayForm { v: true, separate: false, depth: 4.0, gap: 0.1, glue: 0.5, saw: 1.5, mill: 1, bit: 5, clear: true }, quitting: false, title: String::new(), shot: start.shot.map(|p| (p, 0)),
         };
         if start.demo { a.demo() }
         if let Some(f) = start.file { a.load(f) }
+        if let Some(p) = &a.settings {
+            match std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) {
+                Some(v) => a.ask_donation = v["ask_donation"].as_bool().unwrap_or(true),
+                None => { a.save_settings(); a.request_donation("Welcome to Kerfwright. It is free to use and paid for by donations.") }
+            }
+        }
         match start.stage.as_deref() {
             Some("relief") => { a.left = Left::Components; a.views = Views::Side }
             Some("clipart") => a.left = Left::Clipart,
@@ -230,7 +241,44 @@ impl App {
         match post::gcode(&self.doc, &v, post) {
             Err(e) => self.fail(e),
             Ok(g) => if let Some(p) = rfd::FileDialog::new().add_filter("G-code", &[post.ext]).set_file_name(format!("job.{}", post.ext)).save_file() {
-                match std::fs::write(&p, g) { Ok(()) => { self.say(format!("Exported {}", p.display())); self.page = Page::List } Err(e) => self.fail(format!("Export failed: {e}")) }
+                match std::fs::write(&p, g) { Ok(()) => { self.say(format!("Exported {}", p.display())); self.page = Page::List; self.request_donation("Your G-code is saved. Good luck with the cut!") } Err(e) => self.fail(format!("Export failed: {e}")) }
+            },
+        }
+    }
+    pub fn save_settings(&mut self) {
+        let Some(p) = &self.settings else { return };
+        let r = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(p, serde_json::json!({ "ask_donation": self.ask_donation }).to_string()));
+        if let Err(e) = r { self.fail(format!("The options were not saved: {e}")) }
+    }
+    /// Asks for a donation once nothing else is open, unless prompts are switched off.
+    pub fn request_donation(&mut self, why: &'static str) { if self.ask_donation && self.settings.is_some() { self.donate = Some(why) } }
+    pub fn preview_finished(&mut self) { if !self.preview_thanked { self.preview_thanked = true; self.request_donation("Your preview is ready.") } }
+    pub fn save_template(&mut self) {
+        match kerf_core::template::save(&self.doc) {
+            Err(e) => self.fail(e),
+            Ok(b) => if let Some(p) = rfd::FileDialog::new().add_filter("Toolpath template", &["kerftemplate"]).set_file_name("toolpaths.kerftemplate").save_file() {
+                match std::fs::write(&p, b) { Ok(()) => self.say(format!("Saved template {}", p.display())), Err(e) => self.fail(format!("The template was not saved: {e}")) }
+            },
+        }
+    }
+    pub fn load_template(&mut self) {
+        let Some(p) = rfd::FileDialog::new().add_filter("Toolpath template", &["kerftemplate"]).pick_file() else { return };
+        match std::fs::read(&p) { Ok(b) => self.apply_template(&b), Err(e) => self.fail(format!("The template could not be opened: {e}")) }
+    }
+    pub fn apply_template(&mut self, bytes: &[u8]) {
+        if self.busy() { return self.fail("Wait for the current calculation to finish.") }
+        let sel: Vec<u64> = self.sel.iter().copied().filter(|i| self.doc.shape(*i).is_some()).collect();
+        match kerf_core::template::load(&mut self.doc, bytes, &sel) {
+            Ok(n) => { self.open_page(Page::List); self.touch(false); self.say(format!("Added {n} toolpaths from the template.")); self.recalculate() }
+            Err(e) => self.fail(format!("{e:#}")),
+        }
+    }
+    pub fn job_sheet(&mut self) {
+        let name = self.path.as_ref().and_then(|p| p.file_stem()).map_or("Job".into(), |n| n.to_string_lossy().to_string());
+        match kerf_core::sheet::html(&self.doc, &name) {
+            Err(e) => self.fail(e),
+            Ok(h) => if let Some(p) = rfd::FileDialog::new().add_filter("Web page", &["html"]).set_file_name(format!("{name} job sheet.html")).save_file() {
+                match std::fs::write(&p, h) { Ok(()) => self.say(format!("Saved {}. Open it in a browser to print it.", p.display())), Err(e) => self.fail(format!("The job sheet was not saved: {e}")) }
             },
         }
     }
@@ -439,7 +487,7 @@ impl App {
         d.shape_mut(id).unwrap().text = Some(t);
         let mk = |name: &str, op, tool, s: Vec<u64>| cam::Toolpath { name: name.into(), op, tool, sources: s, visible: true, moves: Default::default(), stale: true };
         d.toolpaths = vec![mk("Carve lettering", cam::Operation::VCarve { start: 0.0, flat_depth: None, from_surface: false, cleared_by: None }, 5, vec![id, w]),
-            mk("Cut out", cam::Operation::Profile { side: cam::Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp: 20.0, tabs: 4, tab_len: 8.0, tab_height: 3.0 }, 0, vec![edge])];
+            mk("Cut out", cam::Operation::Profile { side: cam::Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp: 20.0, tabs: 4, tab_len: 8.0, tab_height: 3.0, finish: Default::default() }, 0, vec![edge])];
         if std::env::var_os("KERF_DEMO_RELIEF").is_some() { let r = item("Soft 12-fold medallion").heightmap(384).unwrap(); self.add_relief("Medallion", r, None) }
         self.touch(true);
         // Sample layouts for checking these features by eye.
@@ -462,6 +510,7 @@ impl App {
         self.poll_nesting(&ctx);
         self.keys(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.dirty() && self.shot.is_none() { ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose); self.dialog = Dialog::Unsaved(After::Quit) }
+        if self.dialog == Dialog::None && !self.busy() { if let Some(why) = self.donate.take() { self.dialog = Dialog::Donate(why) } }
         self.layout(ui);
         if self.quitting { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
         // One undo step per finished gesture, not per frame.

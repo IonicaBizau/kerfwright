@@ -8,6 +8,8 @@ pub mod io;
 pub mod nest;
 pub mod plugin;
 pub mod post;
+pub mod sheet;
+pub mod template;
 pub mod relief;
 pub mod sim;
 pub mod text;

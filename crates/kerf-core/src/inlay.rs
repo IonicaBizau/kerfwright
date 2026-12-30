@@ -100,7 +100,7 @@ pub fn create(doc: &mut Document, ids: &[u64], kind: &Kind, separate: bool) -> R
     };
     let made: Vec<u64> = plug.into_iter().map(|(n, p)| target.add(n, Affine::translate(shift) * p, layer)).collect();
     match *kind {
-        Kind::Straight { tool, .. } => target.toolpaths.push(path("Inlay plug cut-out", Operation::Profile { side: Side::Outside, start: 0.0, depth: thick, climb: true, allowance: 0.0, ramp: 20.0, tabs: 3, tab_len: 5.0, tab_height: 2f64.min(thick / 3.0) }, tool, made.clone())),
+        Kind::Straight { tool, .. } => target.toolpaths.push(path("Inlay plug cut-out", Operation::Profile { side: Side::Outside, start: 0.0, depth: thick, climb: true, allowance: 0.0, ramp: 20.0, tabs: 3, tab_len: 5.0, tab_height: 2f64.min(thick / 3.0), finish: Default::default() }, tool, made.clone())),
         Kind::V { depth, glue, saw, tool, clear } => {
             let Cutter::VBit { angle } = target.tools[tool].cutter else { unreachable!() };
             let start = depth - glue;

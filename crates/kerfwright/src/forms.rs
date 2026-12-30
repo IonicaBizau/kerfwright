@@ -251,6 +251,33 @@ impl App {
                 });
                 if ui.button("Close").clicked() { ui.close() }
             }),
+            Dialog::Donate(why) => {
+                let was = self.ask_donation;
+                let ask = &mut self.ask_donation;
+                close = modal(400.0, &mut |ui| {
+                    ui.heading("Support Kerfwright");
+                    ui.label(why);
+                    ui.label("If it saves you time or money, please give what you think it is worth. Donations pay for new features and fixes.");
+                    ui.add_space(8.0);
+                    if ui.add(Button::new(egui::RichText::new("Donate with PayPal").strong().size(15.0).color(Color32::WHITE)).fill(theme::ACCENT).min_size(vec2(ui.available_width(), 38.0))).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(crate::app::DONATE)); ui.close() }
+                    ui.weak(crate::app::DONATE);
+                    ui.add_space(4.0);
+                    let mut never = !*ask;
+                    ui.horizontal(|ui| { if ui.checkbox(&mut never, "Don't ask again").changed() { *ask = !never } ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui.button("Not now").clicked() { ui.close() }); });
+                });
+                if was != self.ask_donation { self.save_settings() }
+            }
+            Dialog::Options => {
+                let was = self.ask_donation;
+                let ask = &mut self.ask_donation;
+                close = modal(360.0, &mut |ui| {
+                    ui.heading("Options");
+                    ui.checkbox(ask, "Ask for donations");
+                    ui.weak("Asks after you save G-code and after the first finished preview of a session.");
+                    if ui.button("Close").clicked() { ui.close() }
+                });
+                if was != self.ask_donation { self.donate = None; self.save_settings() }
+            }
             Dialog::About => close = modal(420.0, &mut |ui| { ui.heading(format!("Kerfwright {}", env!("CARGO_PKG_VERSION"))); ui.label("Drawing, 3D modelling and toolpath software for CNC routers."); ui.label("An independent project, not connected to or endorsed by Vectric."); ui.label("Bundled library artwork is CC0: use it for anything."); if ui.button("Close").clicked() { ui.close() } }),
             Dialog::Unsaved(a) => { let mut pick = 0; close = modal(360.0, &mut |ui| { ui.heading("Save your changes?"); ui.label("This project has changes that are not saved."); ui.horizontal(|ui| { if ui.button("Save").clicked() { pick = 1 } if ui.button("Don't save").clicked() { pick = 2 } if ui.button("Cancel").clicked() { ui.close() } }); });
                 if pick == 2 || pick == 1 && self.save(false) { self.proceed(a); return } }
