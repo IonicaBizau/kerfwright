@@ -17,7 +17,7 @@ impl Ui {
         self.t += 0.05;
         let raw = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))), time: Some(self.t), events, ..Default::default() };
         let app = &mut self.app;
-        let _ = self.ctx.run_ui(raw, |ui| app.frame(ui));
+        self.ctx.run_ui(raw, |ui| app.frame(ui)).textures_delta.clear();
     }
     fn key(&mut self, key: Key, modifiers: Modifiers) { for pressed in [true, false] { self.frame(vec![Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }]) } }
     /// Screen position of a stock position. The drawing area depends on the visible panels.
@@ -33,6 +33,20 @@ impl Ui {
     }
     fn click(&mut self, a: (f64, f64)) { self.t += 1.0; let p = self.at(a.0, a.1); self.frame(vec![Event::PointerMoved(p)]); self.button(p, true); self.button(p, false); self.frame(vec![]) }
     fn settle(&mut self) { let t = std::time::Instant::now(); while self.app.busy() { assert!(t.elapsed().as_secs() < 60); std::thread::sleep(std::time::Duration::from_millis(5)); self.frame(vec![]) } }
+    /// Presses a visible control by its name, the way a person would.
+    fn press(&mut self, name: &str) {
+        self.t += 1.0;
+        self.ctx.enable_accesskit();
+        let raw = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 900.0))), time: Some(self.t), ..Default::default() };
+        let app = &mut self.app;
+        let mut out = self.ctx.run_ui(raw, |ui| app.frame(ui));
+        out.textures_delta.clear();
+        let tree = out.platform_output.accesskit_update.expect("accessibility tree");
+        let hit: Vec<_> = tree.nodes.iter().filter(|(_, n)| n.label() == Some(name) && !n.is_disabled() && matches!(n.role(), egui::accesskit::Role::Button | egui::accesskit::Role::Tab | egui::accesskit::Role::CheckBox | egui::accesskit::Role::RadioButton)).filter_map(|(_, n)| n.bounds()).collect();
+        assert_eq!(hit.len(), 1, "controls named {name}");
+        let p = pos2((hit[0].x0 + hit[0].x1) as f32 / 2.0, (hit[0].y0 + hit[0].y1) as f32 / 2.0);
+        self.frame(vec![Event::PointerMoved(p)]); self.button(p, true); self.button(p, false); self.frame(vec![]);
+    }
     fn box_(&self, i: usize) -> Rect { self.app.doc.shapes[i].bounds() }
 }
 fn near(a: Rect, b: (f64, f64, f64, f64)) { assert!([a.x0 - b.0, a.y0 - b.1, a.x1 - b.2, a.y1 - b.3].iter().all(|d| d.abs() < 0.6), "{a:?} is not {b:?}") }
@@ -86,8 +100,18 @@ fn near(a: Rect, b: (f64, f64, f64, f64)) { assert!([a.x0 - b.0, a.y0 - b.1, a.x
 #[test] fn every_stage_and_dialog_draws() {
     let mut u = Ui::new(true);
     u.settle();
-    for s in [Stage::Draw, Stage::Relief, Stage::Toolpaths, Stage::Preview] { u.app.stage = s; for _ in 0..3 { u.frame(vec![]) } }
-    for d in [Dialog::Job, Dialog::Tools, Dialog::Export, Dialog::About, Dialog::Array, Dialog::Offset, Dialog::Nest, Dialog::Inlay, Dialog::Unsaved(After::New)] { u.app.dialog = d; for _ in 0..3 { u.frame(vec![]) } assert!(u.app.dialog != Dialog::None); }
+    u.app.raise(kerf_core::relief::Profile::Dome);
+    u.app.sel = vec![u.app.doc.shapes[0].id];
+    u.app.raise(kerf_core::relief::Profile::Dome);
+    for v in [Views::Flat, Views::Solid, Views::Side, Views::Stack] { u.app.views = v; for _ in 0..3 { u.frame(vec![]) } }
+    u.app.views = Views::Flat;
+    for l in [Left::Drawing, Left::Layers, Left::Components, Left::Clipart] { u.app.left = l; for _ in 0..3 { u.frame(vec![]) } }
+    for i in 0..7 { u.app.new_toolpath(i); for _ in 0..3 { u.frame(vec![]) } }
+    for p in [Page::List, Page::Preview, Page::Save] { u.app.open_page(p); for _ in 0..3 { u.frame(vec![]) } }
+    for (t, _, _) in Tool::ALL { u.app.pick_tool(t); for _ in 0..3 { u.frame(vec![]) } assert!(u.app.tool == t); }
+    u.app.pick_tool(Tool::Select);
+    use Dialog::*;
+    for d in [Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Unsaved(After::New)] { u.app.open(d); for _ in 0..3 { u.frame(vec![]) } assert!(u.app.dialog == d, "{d:?}"); }
 }
 #[test] fn arrays_booleans_and_alignment() {
     let mut u = Ui::new(false);
@@ -153,4 +177,102 @@ fn near(a: Rect, b: (f64, f64, f64, f64)) { assert!([a.x0 - b.0, a.y0 - b.1, a.x
     u.app.make_inlay();
     u.settle();
     assert!(u.app.doc.toolpaths.len() >= 3 && u.app.doc.toolpaths.iter().all(|t| !t.stale), "{:?} {}", u.app.doc.toolpaths.iter().map(|t| (&t.name, t.stale)).collect::<Vec<_>>(), u.app.status.0);
+}
+
+#[test] fn icons_parse() { let ctx = egui::Context::default(); ctx.run_ui(RawInput::default(), |ui| for i in crate::theme::Icon::ALL { crate::theme::paint(ui.painter(), *i, egui::Rect::from_min_size(Pos2::ZERO, vec2(24.0, 24.0)), true) }).textures_delta.clear(); }
+#[test] fn new_drawing_and_editing_tools() {
+    let mut u = Ui::new(false);
+    u.key(Key::O, Modifiers::NONE);
+    u.drag((100.0, 100.0), (130.0, 100.0));
+    near(u.box_(0), (70.0, 70.0, 130.0, 130.0));
+    // Half circle through the top.
+    u.key(Key::A, Modifiers::NONE);
+    for p in [(200.0, 50.0), (240.0, 50.0), (220.0, 70.0)] { u.click(p) }
+    near(u.box_(1), (200.0, 50.0, 240.0, 70.0));
+    u.key(Key::V, Modifiers::NONE);
+    u.app.check_vectors();
+    assert_eq!(u.app.sel, [u.app.doc.shapes[1].id]);
+    u.app.close_selection();
+    assert!(u.app.doc.shapes[1].contours()[0].closed);
+    // Six copies of a circle around a point are spread evenly.
+    u.app.sel = vec![u.app.doc.shapes[0].id];
+    u.app.entry[0] = 150.0; u.app.entry[1] = 100.0;
+    u.app.make_ring();
+    assert_eq!((u.app.doc.shapes.len(), u.app.sel.len()), (7, 6));
+    for s in u.app.picked() { assert!((s.bounds().center().distance(Point::new(150.0, 100.0)) - 50.0).abs() < 0.1) }
+    // Rounding a square's corners removes (4 - pi) r^2.
+    let id = u.app.doc.add("sq", kerf_core::doc::make::rect(Rect::new(10.0, 10.0, 50.0, 50.0), 0.0), 0);
+    u.app.sel = vec![id];
+    u.app.round_corners();
+    let a = kerf_core::geom::area(&kerf_core::geom::region(&u.app.doc.shape(id).unwrap().contours()));
+    assert!((a - (1600.0 - (4.0 - std::f64::consts::PI) * 25.0)).abs() < 0.5, "{a}");
+}
+#[test] fn tool_database_keeps_toolpaths_on_their_tool() {
+    let mut u = Ui::new(true);
+    u.settle();
+    let before: Vec<String> = u.app.doc.toolpaths.iter().map(|t| u.app.doc.tools[t.tool].name.clone()).collect();
+    u.app.open(Dialog::Tools);
+    // Tool 1 is unused, so removing it shifts the others.
+    u.app.draft_tools.as_mut().unwrap().tools.remove(1);
+    u.app.apply_tools();
+    let after: Vec<String> = u.app.doc.toolpaths.iter().map(|t| u.app.doc.tools[t.tool].name.clone()).collect();
+    assert_eq!(before, after);
+    let n = u.app.doc.tools.len();
+    u.app.open(Dialog::Tools);
+    u.app.draft_tools.as_mut().unwrap().tools.pop();
+    for _ in 0..3 { u.frame(vec![]) }
+    u.key(Key::Escape, Modifiers::NONE);
+    assert!(u.app.dialog == Dialog::None && u.app.doc.tools.len() == n);
+}
+
+#[test] fn whole_job_by_pressing_buttons() {
+    let mut u = Ui::new(false);
+    u.press("Draw rectangle");
+    u.press("Create");
+    assert_eq!(u.app.doc.shapes.len(), 1);
+    u.press("Close");
+    // Buttons over the drawing must not click through and clear the selection.
+    u.press("Show grid");
+    assert!(!u.app.show_grid && u.app.sel.len() == 1);
+    u.press("Rotate selected objects");
+    u.press("Apply");
+    near(u.box_(0), (125.0, 75.0, 175.0, 125.0));
+    u.press("Close");
+    u.press("Profile toolpath: cut outside, inside or on vectors");
+    u.press("Inside / Left");
+    u.press("Calculate");
+    u.settle();
+    assert_eq!(u.app.doc.toolpaths.len(), 1);
+    assert!(!u.app.doc.toolpaths[0].stale && !u.app.doc.toolpaths[0].moves.is_empty());
+    assert!(matches!(u.app.doc.toolpaths[0].op, kerf_core::cam::Operation::Profile { side: kerf_core::cam::Side::Inside, .. }));
+    // Pressing Calculate again updates the same toolpath.
+    u.press("Calculate"); u.settle();
+    assert_eq!(u.app.doc.toolpaths.len(), 1);
+    u.press("Close");
+    u.press("Preview toolpaths");
+    assert!(u.app.views == Views::Solid);
+    u.press("Show result");
+    u.press("Close");
+    u.press("Save toolpaths as G-code");
+    u.press("Close");
+    u.press("2D View");
+    for (n, t) in [("Layers", Left::Layers), ("Components", Left::Components), ("Clipart", Left::Clipart), ("Design", Left::Drawing)] { u.press(n); assert!(u.app.left == t && u.app.left_open); }
+    u.press("Switch to the toolpath panel");
+    assert!(!u.app.left_open && u.app.right_open);
+    u.press("Switch to the design panel");
+    assert!(u.app.left_open && !u.app.right_open);
+    // Cancel puts the old job size back.
+    u.press("Job setup");
+    u.app.doc.job.width = 500.0;
+    u.press("Cancel");
+    assert_eq!(u.app.doc.job.width, 300.0);
+}
+
+#[test] fn f9_centres_the_whole_selection() {
+    let mut u = Ui::new(false);
+    for x in [10.0, 50.0] { u.app.doc.add("r", kerf_core::doc::make::rect(Rect::new(x, 10.0, x + 20.0, 30.0), 0.0), 0); }
+    u.app.select_all();
+    u.key(Key::F9, Modifiers::NONE);
+    near(u.box_(0), (120.0, 90.0, 140.0, 110.0));
+    near(u.box_(1), (160.0, 90.0, 180.0, 110.0));
 }

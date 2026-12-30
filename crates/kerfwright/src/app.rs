@@ -4,13 +4,25 @@ use kerf_core::{cam::{self, Move}, doc::*, geom::{self, Contour}, inlay, io, kur
 use std::{path::PathBuf, sync::{Arc, mpsc}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Stage { Draw, Relief, Toolpaths, Preview }
+pub enum Views { Flat, Solid, Side, Stack }
+/// Tabs of the design panel.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Left { Drawing, Layers, Components, Clipart }
+/// What the toolpath panel shows.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page { List, Form, Preview, Save }
 #[derive(Default)]
 pub struct Start { pub file: Option<PathBuf>, pub demo: bool, pub stage: Option<String>, pub shot: Option<PathBuf> }
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum After { New, Open, Quit }
-#[derive(PartialEq)]
-pub enum Dialog { None, Job, Tools, Export, About, Array, Offset, Nest, Inlay, Unsaved(After) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dialog { None, Job, Tools, About, Shortcuts, Move, Size, Rotate, Mirror, Align, Array, Ring, Offset, Fillet, Nest, Inlay, Gadgets, Unsaved(After) }
+impl Dialog {
+    /// Windows that block the drawing. Everything else opens in the design panel.
+    pub fn modal(self) -> bool { matches!(self, Dialog::Tools | Dialog::About | Dialog::Shortcuts | Dialog::Unsaved(_)) }
+}
+/// Tools being edited, each with its index in the project, so Cancel can discard the changes.
+pub struct ToolDraft { pub tools: Vec<(Option<usize>, kerf_core::tools::Tool)>, pub at: usize, pub pick: bool }
 pub struct NestForm { pub gap: f64, pub margin: f64, pub turns: u32, pub copies: u32 }
 pub struct InlayForm { pub v: bool, pub separate: bool, pub depth: f64, pub gap: f64, pub glue: f64, pub saw: f64, pub mill: usize, pub bit: usize, pub clear: bool }
 type Layout = Vec<Option<Affine>>;
@@ -20,9 +32,9 @@ struct Batch { rev: u64, rx: mpsc::Receiver<(usize, anyhow::Result<Vec<Move>>)>,
 
 pub struct App {
     pub doc: Document, pub base: Document, pub undo: Vec<Document>, pub redo: Vec<Document>, pub rev: u64, base_rev: u64, saved_rev: u64,
-    pub path: Option<PathBuf>, pub sel: Vec<u64>, pub stage: Stage, pub tool: Tool, pub layer: usize,
+    pub path: Option<PathBuf>, pub sel: Vec<u64>, pub views: Views, pub left: Left, pub left_open: bool, pub right_open: bool, pub page: Page, pub show_grid: bool, pub show_paths: bool, pub zoom_to: Option<Rect>, pub entry: [f64; 4], pub linked: bool, pub relative: bool, pub angle: f64, pub ring: (u32, f64), pub fillet: f64, pub job_was: Option<Job>, pub draft_tools: Option<ToolDraft>, pub tool: Tool, pub layer: usize,
     pub status: (String, bool), pub dialog: Dialog, pub shelf: Shelf, pub form: Form, pub view: View3d,
-    pub pan: egui::Vec2, pub canvas_centre: egui::Pos2, pub zoom: f32, pub fit: bool, pub snap: bool, pub drag: crate::canvas::Drag, pub draft: Vec<Point>,
+    pub pan: egui::Vec2, pub canvas_centre: egui::Pos2, pub zoom: f32, pub fit: bool, pub snap: bool, pub drag: crate::canvas::Drag, pub draft: Vec<Point>, pub cursor: Option<Point>,
     pub cache: (u64, Vec<(u64, Vec<Contour>)>), pub text: TextSpec, pub fonts: Vec<String>, pub sides: usize, pub inner: f64, pub corner: f64,
     pub array: (u32, u32, f64, f64), pub offset: f64, pub post: usize, clip: Vec<Shape>, batch: Option<Batch>, nesting: Option<Nesting>, pub nest: NestForm, pub inlay: InlayForm, quitting: bool, title: String,
     shot: Option<(PathBuf, u32)>,
@@ -42,15 +54,94 @@ impl App {
         let fonts = text::families();
         let family = ["Arial", "Helvetica", "DejaVu Sans", "Liberation Sans"].iter().find(|f| fonts.iter().any(|g| g == *f)).map(|s| s.to_string()).or(fonts.first().cloned()).unwrap_or_default();
         let mut a = App {
-            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], stage: Stage::Draw, tool: Tool::Select, layer: 0,
+            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], views: Views::Flat, left: Left::Drawing, left_open: true, right_open: true, page: Page::List, show_grid: true, show_paths: true, zoom_to: None, entry: [150.0, 100.0, 50.0, 50.0], linked: true, relative: true, angle: 90.0, ring: (6, 360.0), fillet: 5.0, job_was: None, draft_tools: None, tool: Tool::Select, layer: 0,
             status: ("Ready".into(), false), dialog: Dialog::None, shelf: Shelf::new(), form: Form::default(), view: View3d::default(), pan: egui::Vec2::ZERO, canvas_centre: egui::Pos2::ZERO, zoom: 2.0, fit: true, snap: true,
-            drag: Default::default(), draft: vec![], cache: (0, vec![]), text: TextSpec { text: "Text".into(), family, size: 30.0, bold: false, spacing: 0.0, placement: Affine::IDENTITY.as_coeffs() }, fonts,
+            drag: Default::default(), draft: vec![], cursor: None, cache: (0, vec![]), text: TextSpec { text: "Text".into(), family, size: 30.0, bold: false, spacing: 0.0, placement: Affine::IDENTITY.as_coeffs() }, fonts,
             sides: 6, inner: 0.45, corner: 0.0, array: (3, 2, 50.0, 50.0), offset: 5.0, post: 0, clip: vec![], batch: None, nesting: None, nest: NestForm { gap: 8.0, margin: 8.0, turns: 4, copies: 1 }, inlay: InlayForm { v: true, separate: false, depth: 4.0, gap: 0.1, glue: 0.5, saw: 1.5, mill: 1, bit: 5, clear: true }, quitting: false, title: String::new(), shot: start.shot.map(|p| (p, 0)),
         };
         if start.demo { a.demo() }
         if let Some(f) = start.file { a.load(f) }
-        match start.stage.as_deref() { Some("relief") => a.stage = Stage::Relief, Some("toolpaths") => a.stage = Stage::Toolpaths, Some("preview") => { a.stage = Stage::Preview; a.view.finish_when_ready = true } _ => {} }
+        match start.stage.as_deref() {
+            Some("relief") => { a.left = Left::Components; a.views = Views::Side }
+            Some("clipart") => a.left = Left::Clipart,
+            Some("form") => { a.edit_toolpath(1) }
+            Some("tools") => a.open(Dialog::Tools),
+            Some("job") => a.open(Dialog::Job),
+            Some("preview") => { a.page = Page::Preview; a.views = Views::Solid; a.view.finish_when_ready = true }
+            _ => {}
+        }
         a
+    }
+    /// Opens a form in the design panel, or a window.
+    pub fn open(&mut self, d: Dialog) {
+        self.status = ("Ready".into(), false);
+        self.draft.clear();
+        if !d.modal() { self.left_open = true; self.left = Left::Drawing; self.tool = Tool::Select }
+        if d == Dialog::Job { self.job_was = Some(self.doc.job.clone()) }
+        if d == Dialog::Tools { self.draft_tools = Some(ToolDraft { tools: self.doc.tools.iter().cloned().enumerate().map(|(i, t)| (Some(i), t)).collect(), at: 0, pick: false }) }
+        if d == Dialog::Ring { self.entry[0] = self.doc.job.width / 2.0; self.entry[1] = self.doc.job.height / 2.0 }
+        self.dialog = d;
+    }
+    pub fn pick_tool(&mut self, t: Tool) {
+        self.tool = t; self.draft.clear();
+        if !self.dialog.modal() { self.dialog = Dialog::None }
+        if self.views == Views::Solid { self.views = Views::Flat }
+        if t != Tool::Select { self.left = Left::Drawing }
+    }
+    /// Replaces the project's tools with the edited list, keeping toolpaths on the right tool.
+    pub fn apply_tools(&mut self) {
+        let Some(d) = self.draft_tools.take() else { return };
+        let map = |i: usize| d.tools.iter().position(|t| t.0 == Some(i));
+        for t in &mut self.doc.toolpaths { t.tool = map(t.tool).unwrap_or(0) }
+        self.form.tool = if d.pick { d.at } else { map(self.form.tool).unwrap_or(0) };
+        let new: Vec<_> = d.tools.into_iter().map(|t| t.1).collect();
+        if new != self.doc.tools { self.doc.tools = new; self.touch(true) }
+        for i in [&mut self.inlay.mill, &mut self.inlay.bit] { *i = (*i).min(self.doc.tools.len() - 1) }
+    }
+    pub fn zoom_selection(&mut self) { self.zoom_to = self.bounds() }
+    /// Rounds the corners of each selected closed vector.
+    pub fn round_corners(&mut self) {
+        let r = self.fillet;
+        let mut done = 0;
+        for s in self.picked() {
+            let c = s.contours();
+            if r <= 0.0 || c.iter().any(|c| !c.closed) { continue }
+            let a = geom::offset(&geom::offset(&geom::region(&c), -r), 2.0 * r);
+            let v = geom::rings(&geom::offset(&a, -r));
+            if v.is_empty() { continue }
+            let t = self.doc.shape_mut(s.id).unwrap();
+            t.path = geom::to_path(&v); t.text = None; done += 1;
+        }
+        if done == 0 { return self.fail("Select closed vectors wide enough for this radius.") }
+        self.touch(true);
+        self.say(format!("Rounded {done} vectors."));
+    }
+    pub fn close_selection(&mut self) {
+        let mut n = 0;
+        for s in self.picked() { let c = s.contours(); if c.iter().any(|c| !c.closed) {
+            let v: Vec<Contour> = c.into_iter().map(|c| Contour { closed: c.pts.len() > 2, pts: c.pts }).collect();
+            let t = self.doc.shape_mut(s.id).unwrap(); t.path = geom::to_path(&v); t.text = None; n += 1;
+        } }
+        if n == 0 { return self.fail("Select open vectors to close.") }
+        self.touch(true);
+        self.say(format!("Closed {n} vectors."));
+    }
+    /// Selects vectors that pockets and carving cannot use.
+    pub fn check_vectors(&mut self) {
+        let open: Vec<u64> = self.doc.shapes.iter().filter(|s| self.doc.layers[s.layer].visible && !self.doc.layers[s.layer].locked && s.contours().iter().any(|c| !c.closed)).map(|s| s.id).collect();
+        if open.is_empty() { return self.say("Every vector is closed.") }
+        self.say(format!("Selected {} open vectors.", open.len()));
+        self.sel = open;
+    }
+    pub fn make_ring(&mut self) {
+        let (n, sweep) = self.ring;
+        let src = self.picked();
+        if src.is_empty() { return self.fail("Select something to copy.") }
+        let c = Point::new(self.entry[0], self.entry[1]);
+        let step = if (sweep.abs() - 360.0).abs() < 1e-9 { sweep / n as f64 } else { sweep / (n.max(2) - 1) as f64 };
+        let mut all = self.sel.clone();
+        for i in 1..n { self.insert(src.clone(), Vec2::ZERO); self.transform(Affine::rotate_about((step * i as f64).to_radians(), c)); all.extend(self.sel.clone()) }
+        self.sel = all;
     }
     pub fn say(&mut self, s: impl Into<String>) { self.status = (s.into(), false) }
     pub fn fail(&mut self, e: impl std::fmt::Display) { self.status = (e.to_string(), true) }
@@ -70,6 +161,7 @@ impl App {
         self.base_rev = self.rev;
         self.sel.retain(|i| self.doc.shape(*i).is_some());
         self.layer = self.layer.min(self.doc.layers.len() - 1);
+        if self.page == Page::Form && self.form.editing.is_some() { self.page = Page::List }
         self.form.editing = None;
         self.view.reset();
     }
@@ -82,7 +174,7 @@ impl App {
     }
     fn replace(&mut self, d: Document, path: Option<PathBuf>) {
         self.doc = d; self.path = path; self.undo.clear(); self.redo.clear(); self.rev += 1; self.base = self.doc.clone(); self.base_rev = self.rev; self.saved_rev = self.rev;
-        self.sel.clear(); self.layer = 0; self.fit = true; self.view = View3d::default(); self.form = Form::default(); self.batch = None; self.draft.clear();
+        self.sel.clear(); self.layer = 0; self.fit = true; self.view = View3d::default(); self.form = Form::default(); self.batch = None; self.draft.clear(); self.page = Page::List; self.tool = Tool::Select;
     }
     fn load(&mut self, p: PathBuf) {
         match Document::load(&p) { Ok(d) => { self.replace(d, Some(p)); self.say("Opened. Toolpaths are being recalculated."); self.recalculate() } Err(e) => self.fail(format!("Could not open the file: {e:#}")) }
@@ -95,7 +187,7 @@ impl App {
     pub fn proceed(&mut self, a: After) {
         self.dialog = Dialog::None;
         match a {
-            After::New => { self.replace(new_doc(), None); self.dialog = Dialog::Job }
+            After::New => { self.replace(new_doc(), None); self.open(Dialog::Job) }
             After::Open => if let Some(p) = rfd::FileDialog::new().add_filter("Kerfwright project", &["kerf"]).pick_file() { self.load(p) },
             After::Quit => self.quitting = true,
         }
@@ -105,7 +197,7 @@ impl App {
         let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let e = p.extension().unwrap_or_default().to_string_lossy().to_lowercase();
         let r = match e.as_str() {
-            "svg" | "dxf" => (if e == "svg" { io::import_svg(&p) } else { io::import_dxf(&p) }).map(|v| { let n = v.len(); self.sel = v.into_iter().map(|b| self.doc.add(&name, b, self.layer)).collect(); self.stage = Stage::Draw; format!("Imported {n} vectors.") }),
+            "svg" | "dxf" => (if e == "svg" { io::import_svg(&p) } else { io::import_dxf(&p) }).map(|v| { let n = v.len(); self.sel = v.into_iter().map(|b| self.doc.add(&name, b, self.layer)).collect(); self.left = Left::Drawing; format!("Imported {n} vectors.") }),
             "stl" => io::import_stl(&p).map(|(r, s)| { self.add_relief(&name, r, Some(s)); "Imported the model as a relief.".into() }),
             _ => io::import_image(&p).map(|r| { self.add_relief(&name, r, None); "Imported the picture as a relief. White is high.".into() }),
         };
@@ -118,7 +210,7 @@ impl App {
         let height = size.map_or(self.doc.relief.plane, |s| s[2]).min(j.thickness);
         let source = Source::Image { data: Arc::new(data), x: (j.width - w) / 2.0, y: (j.height - h) / 2.0, w, h, invert: false };
         self.doc.relief.parts.push(Component { name: name.into(), source, height, base: 0.0, combine: Combine::Highest, visible: true });
-        self.stage = Stage::Relief;
+        self.left = Left::Components;
         self.touch(true);
     }
     pub fn export_vectors(&mut self) {
@@ -138,7 +230,7 @@ impl App {
         match post::gcode(&self.doc, &v, post) {
             Err(e) => self.fail(e),
             Ok(g) => if let Some(p) = rfd::FileDialog::new().add_filter("G-code", &[post.ext]).set_file_name(format!("job.{}", post.ext)).save_file() {
-                match std::fs::write(&p, g) { Ok(()) => { self.say(format!("Exported {}", p.display())); self.dialog = Dialog::None } Err(e) => self.fail(format!("Export failed: {e}")) }
+                match std::fs::write(&p, g) { Ok(()) => { self.say(format!("Exported {}", p.display())); self.page = Page::List } Err(e) => self.fail(format!("Export failed: {e}")) }
             },
         }
     }
@@ -288,7 +380,7 @@ impl App {
         self.touch(false);
         self.view.reset();
         self.dialog = Dialog::None;
-        self.stage = Stage::Toolpaths;
+        self.right_open = true; self.page = Page::List;
         if !report.new.is_empty() { self.sel = report.new }
         self.recalculate();
         self.say(if report.lost > 0.002 { format!("Inlay created. Corners were rounded to suit the cutter, removing {:.1}% of the design.", report.lost * 100.0) } else { "Inlay created.".into() });
@@ -310,7 +402,13 @@ impl App {
         if hit(c, Key::S) { self.save(false); }
         if hit(c, Key::O) { self.guard(After::Open) }
         if hit(c, Key::N) { self.guard(After::New) }
-        if ctx.egui_wants_keyboard_input() || self.dialog != Dialog::None { return }
+        if ctx.egui_wants_keyboard_input() || self.dialog.modal() { return }
+        if self.dialog != Dialog::None && self.dialog != Dialog::Job && hit(Modifiers::NONE, Key::Escape) { self.dialog = Dialog::None }
+        if hit(Modifiers::NONE, Key::F2) { self.views = Views::Flat }
+        if hit(Modifiers::NONE, Key::F3) { self.views = Views::Solid }
+        if hit(Modifiers::NONE, Key::F4) { self.snap = !self.snap }
+        if hit(Modifiers::NONE, Key::PageUp) { self.views = Views::Side }
+        if hit(Modifiers::NONE, Key::PageDown) { self.views = Views::Stack }
         if hit(cs, Key::Z) || hit(c, Key::Y) { self.step(false) }
         if hit(c, Key::Z) { self.step(true) }
         if hit(c, Key::I) { self.import() }
@@ -318,10 +416,12 @@ impl App {
         if hit(c, Key::D) { self.insert(self.picked(), Vec2::new(5.0, 5.0)) }
         let ev = ctx.input(|i| i.events.clone());
         for e in ev { match e { egui::Event::Copy => self.clip = self.picked(), egui::Event::Cut => { self.clip = self.picked(); self.delete() } egui::Event::Paste(_) => self.insert(self.clip.clone(), Vec2::new(5.0, 5.0)), _ => {} } }
-        if self.stage == Stage::Preview { return }
+        if self.views == Views::Solid { return }
         if hit(Modifiers::NONE, Key::Delete) || hit(Modifiers::NONE, Key::Backspace) { self.delete() }
         if hit(Modifiers::NONE, Key::F) { self.fit = true }
-        for (t, _, k) in Tool::ALL { if hit(Modifiers::NONE, k) { self.tool = t; self.draft.clear(); self.stage = Stage::Draw } }
+        if hit(Modifiers::NONE, Key::F9) { self.centre_in_stock() }
+        if hit(Modifiers::NONE, Key::J) { self.join_selection() }
+        for (t, _, k) in Tool::ALL { if hit(Modifiers::NONE, k) { self.pick_tool(t) } }
         for (k, d) in [(Key::ArrowLeft, (-1.0, 0.0)), (Key::ArrowRight, (1.0, 0.0)), (Key::ArrowUp, (0.0, 1.0)), (Key::ArrowDown, (0.0, -1.0))] { if hit(Modifiers::NONE, k) { self.transform(Affine::translate(d)) } }
     }
     pub fn select_all(&mut self) { self.sel = self.doc.shapes.iter().filter(|s| self.doc.layers[s.layer].visible && !self.doc.layers[s.layer].locked).map(|s| s.id).collect() }
@@ -346,7 +446,7 @@ impl App {
         match std::env::var("KERF_DEMO").as_deref() {
             Ok("inlay") => { self.replace(new_doc(), None); let r = self.shelf.lib.items.iter().find(|i| i.name == "Pointed 5-fold rosette").unwrap().vector().unwrap(); self.sel = vec![self.doc.add("Rosette", Affine::translate((75.0, 100.0)) * Affine::scale(90.0) * r, 0)]; self.make_inlay() }
             Ok("nest") => { self.replace(new_doc(), None); for (n, x) in [("Curved leafy scroll", 0.0), ("Gear 12 teeth", 60.0), ("Smooth five-petal", 120.0), ("Plain broad pointed shield", 180.0), ("crested broad", 220.0)] { let w = n.to_lowercase(); if let Some(i) = self.shelf.lib.items.iter().find(|i| w.split(' ').filter(|w| w.len() > 3).all(|w| i.name.to_lowercase().contains(w)) && i.kind == kerf_core::plugin::ItemKind::Vector) { self.doc.add(&i.name, Affine::translate((x, 100.0)) * Affine::scale(48.0) * i.vector().unwrap(), 0); } } self.nest.copies = 5; self.nest.gap = 4.0; self.nest.turns = 8; self.start_nesting() }
-            Ok("dialog") => { self.sel = vec![self.doc.shapes[1].id]; self.recalculate(); self.dialog = Dialog::Inlay }
+            Ok("dialog") => { self.sel = vec![self.doc.shapes[1].id]; self.recalculate(); self.open(Dialog::Inlay) }
             _ => self.recalculate(),
         }
     }

@@ -1,6 +1,6 @@
-use crate::{app::{App, Dialog, Stage}, theme::{self, Tool}};
+use crate::{app::App, theme::{self, Icon, Tool}};
 use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Sense, Shape, Stroke, StrokeKind, pos2, vec2};
-use kerf_core::{cam::Kind, doc::make, geom, kurbo::{Affine, BezPath, PathEl, Point, Rect, Vec2}, text};
+use kerf_core::{cam::Kind, doc::make, geom, kurbo::{Affine, Arc, BezPath, PathEl, Point, Rect, Vec2}, text};
 
 #[derive(Default, Clone)]
 pub enum Drag { #[default] None, Move(Point), Marquee(Point), Scale { fixed: Point, last: Point }, Rotate { c: Point, last: f64 }, Node { id: u64, el: usize, part: usize }, Draw(Point) }
@@ -44,11 +44,28 @@ pub fn smooth(v: &[Point], closed: bool) -> BezPath {
     if closed { p.close_path() }
     p
 }
+/// Arc from `a` to `b` through `c`.
+pub fn arc3(a: Point, b: Point, c: Point) -> Option<BezPath> {
+    let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    if d.abs() < 1e-9 { return None }
+    let q = |p: Point| p.x * p.x + p.y * p.y;
+    let o = Point::new((q(a) * (b.y - c.y) + q(b) * (c.y - a.y) + q(c) * (a.y - b.y)) / d, (q(a) * (c.x - b.x) + q(b) * (a.x - c.x) + q(c) * (b.x - a.x)) / d);
+    let t = std::f64::consts::TAU;
+    let s = (a - o).atan2();
+    let (e, m) = (((b - o).atan2() - s).rem_euclid(t), ((c - o).atan2() - s).rem_euclid(t));
+    let r = a.distance(o);
+    let mut p = BezPath::new();
+    p.move_to(a);
+    p.extend(Arc::new(o, (r, r), s, if m < e { e } else { e - t }, 0.0).append_iter(0.01));
+    Some(p)
+}
 fn segs(els: &[(u64, Vec<geom::Contour>)], id: u64) -> impl Iterator<Item = &geom::Contour> { els.iter().filter(move |e| e.0 == id).flat_map(|e| &e.1) }
 
 impl App {
     pub fn canvas(&mut self, ui: &mut egui::Ui) {
-        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let (full, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+        let rect = egui::Rect::from_min_max(full.min + vec2(20.0, 20.0), full.max);
+        let resp = ui.interact(rect, ui.scope_id().with("drawing"), Sense::click_and_drag());
         self.canvas_centre = rect.center();
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 0, theme::BG);
@@ -56,6 +73,10 @@ impl App {
         if std::mem::take(&mut self.fit) {
             self.zoom = ((rect.width() - 90.0) / w as f32).min((rect.height() - 90.0) / h as f32).max(0.001);
             self.pan = vec2(-(w as f32) * self.zoom / 2.0, h as f32 * self.zoom / 2.0);
+        }
+        if let Some(b) = self.zoom_to.take() {
+            self.zoom = ((rect.width() * 0.7) / b.width().max(0.5) as f32).min((rect.height() * 0.7) / b.height().max(0.5) as f32).clamp(0.02, 400.0);
+            self.pan = vec2(-b.center().x as f32, b.center().y as f32) * self.zoom;
         }
         let hover = resp.hover_pos();
         if let Some(m) = hover {
@@ -73,41 +94,42 @@ impl App {
         p.rect_filled(board, 0, theme::BOARD);
         let u = self.doc.job.units.scale();
         let step = [0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0, 500.0].iter().map(|s| s * u).find(|s| *s as f32 * m.z > 9.0).unwrap_or(1000.0 * u);
-        for (n, vertical) in [(w, true), (h, false)] { for i in 1..(n / step).ceil() as i64 {
-            let c = Color32::from_rgb(54, 61, 71).lerp_to_gamma(Color32::from_rgb(76, 85, 98), if i % 5 == 0 { 0.7 } else { 0.0 });
+        if self.show_grid { for (n, vertical) in [(w, true), (h, false)] { for i in 1..(n / step).ceil() as i64 {
+            let c = if i % 5 == 0 { Color32::from_rgb(206, 214, 221) } else { Color32::from_rgb(234, 238, 241) };
             let q = i as f64 * step;
             let (a, b) = if vertical { (Point::new(q, 0.0), Point::new(q, h)) } else { (Point::new(0.0, q), Point::new(w, q)) };
             p.line_segment([m.to(a), m.to(b)], Stroke::new(1.0, c));
-        } }
-        p.rect_stroke(board, 0, Stroke::new(1.5, theme::DIM), StrokeKind::Middle);
+        } } }
+        p.rect_stroke(board, 0, Stroke::new(1.5, theme::TEXT), StrokeKind::Middle);
         let o = m.to(self.doc.job.origin_xy());
         p.line_segment([o, o + vec2(26.0, 0.0)], Stroke::new(2.0, theme::RED));
         p.line_segment([o, o - vec2(0.0, 26.0)], Stroke::new(2.0, theme::TEAL));
-        p.circle_stroke(o, 4.0, Stroke::new(1.5, theme::AMBER));
+        p.circle_stroke(o, 4.0, Stroke::new(1.5, theme::SELECT));
 
-        if self.stage == Stage::Relief { if let Some(t) = self.view.relief_image(ui.ctx(), &self.doc, self.rev) { p.image(t.id(), board, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); } }
+        if !self.doc.relief.parts.is_empty() { if let Some(t) = self.view.relief_image(ui.ctx(), &self.doc, self.rev) { p.image(t.id(), board, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); } }
         // Vectors
         self.contours();
         for s in &self.doc.shapes {
             let l = &self.doc.layers[s.layer];
             if !l.visible { continue }
             let on = self.sel.contains(&s.id);
-            let c = if on { theme::AMBER } else { Color32::from_rgb(l.color[0], l.color[1], l.color[2]) };
+            let c = if on { theme::SELECT } else { Color32::from_rgb(l.color[0], l.color[1], l.color[2]) };
             for q in segs(&self.cache.1, s.id) {
                 let v: Vec<Pos2> = q.pts.iter().map(|a| m.to(*a)).collect();
-                let st = Stroke::new(if on { 2.0 } else { 1.4 }, c);
+                let st = Stroke::new(if on { 1.8 } else { 1.4 }, c);
+                if on { let mut v = v; if q.closed { v.push(v[0]) } p.extend(Shape::dashed_line(&v, st, 5.0, 3.0)); continue }
                 p.add(if q.closed { Shape::closed_line(v, st) } else { Shape::line(v, st) });
             }
         }
-        if self.stage == Stage::Toolpaths {
+        if self.show_paths {
             for t in self.doc.toolpaths.iter().filter(|t| t.visible && !t.stale) {
                 let mut run = vec![];
                 for a in t.moves.windows(2) {
                     let (s, e) = (m.to(Point::new(a[0].x, a[0].y)), m.to(Point::new(a[1].x, a[1].y)));
-                    if a[1].kind == Kind::Rapid { if run.len() > 1 { p.add(Shape::line(std::mem::take(&mut run), Stroke::new(1.0, Color32::from_rgb(120, 170, 255)))); } run.clear(); p.line_segment([s, e], Stroke::new(0.7, Color32::from_rgba_unmultiplied(240, 110, 100, 90))); }
+                    if a[1].kind == Kind::Rapid { if run.len() > 1 { p.add(Shape::line(std::mem::take(&mut run), Stroke::new(1.0, Color32::from_rgb(20, 92, 214)))); } run.clear(); p.line_segment([s, e], Stroke::new(0.7, Color32::from_rgba_unmultiplied(200, 40, 40, 90))); }
                     else { if run.is_empty() { run.push(s) } if run.last() != Some(&e) { run.push(e) } }
                 }
-                if run.len() > 1 { p.add(Shape::line(run, Stroke::new(1.0, Color32::from_rgb(120, 170, 255)))); }
+                if run.len() > 1 { p.add(Shape::line(run, Stroke::new(1.0, Color32::from_rgb(20, 92, 214)))); }
             }
         }
 
@@ -123,7 +145,7 @@ impl App {
             (b, c, Point::new(b.center().x, b.y1 + (24.0 / m.z) as f64))
         });
         let start = ui.input(|i| i.pointer.press_origin()).map(|q| m.from(q));
-        let blocked = self.dialog != Dialog::None || space;
+        let blocked = self.dialog.modal() || space;
         if resp.drag_started_by(egui::PointerButton::Primary) && !blocked {
             if let Some(s) = start {
                 self.drag = match self.tool {
@@ -136,7 +158,7 @@ impl App {
                     }
                     Tool::Nodes => self.sel.iter().filter_map(|id| self.doc.shape(*id)).flat_map(|x| nodes(&x.path).into_iter().map(move |n| (x.id, n)))
                         .filter(|(_, n)| n.2.distance(s) < reach * 1.3).min_by(|a, b| a.1.2.distance(s).total_cmp(&b.1.2.distance(s))).map_or(Drag::None, |(id, n)| Drag::Node { id, el: n.0, part: n.1 }),
-                    Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star => Drag::Draw(grid(s)),
+                    Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star => Drag::Draw(grid(s)),
                     _ => Drag::None,
                 };
             }
@@ -172,12 +194,13 @@ impl App {
             match self.tool {
                 Tool::Rect if r.width() > 0.0 && r.height() > 0.0 => Some(make::rect(r, self.corner.min(r.width() / 2.0).min(r.height() / 2.0))),
                 Tool::Ellipse if r.width() > 0.0 && r.height() > 0.0 => Some(make::ellipse(r)),
+                Tool::Circle => Some(make::circle(a, a.distance(b))),
                 Tool::Polygon => Some(make::star(a, a.distance(b), self.sides, 1.0)),
                 Tool::Star => Some(make::star(a, a.distance(b), self.sides, self.inner.min(0.99))),
                 _ => None,
             }
         };
-        let ghost = |path: &BezPath| for c in geom::flatten(path, 0.05) { let v: Vec<Pos2> = c.pts.iter().map(|a| m.to(*a)).collect(); p.add(if c.closed { Shape::closed_line(v, Stroke::new(1.5, theme::AMBER)) } else { Shape::line(v, Stroke::new(1.5, theme::AMBER)) }); };
+        let ghost = |path: &BezPath| for c in geom::flatten(path, 0.05) { let v: Vec<Pos2> = c.pts.iter().map(|a| m.to(*a)).collect(); p.add(if c.closed { Shape::closed_line(v, Stroke::new(1.5, theme::SELECT)) } else { Shape::line(v, Stroke::new(1.5, theme::SELECT)) }); };
         let mut made = None;
         if let (Drag::Draw(a), Some(g)) = (&self.drag, snapped) {
             if let Some(b) = shape(*a, g) {
@@ -186,12 +209,12 @@ impl App {
                 if resp.drag_stopped() { made = Some(b) }
             }
         }
-        if let Some(b) = made { let n = match self.tool { Tool::Rect => "Rectangle", Tool::Ellipse => "Ellipse", Tool::Polygon => "Polygon", _ => "Star" }; self.sel = vec![self.doc.add(n, b, self.layer)]; self.touch(true) }
+        if let Some(b) = made { let n = match self.tool { Tool::Rect => "Rectangle", Tool::Circle => "Circle", Tool::Ellipse => "Ellipse", Tool::Polygon => "Polygon", _ => "Star" }; self.sel = vec![self.doc.add(n, b, self.layer)]; self.touch(true) }
         if let (Drag::Marquee(a), Some(q)) = (&self.drag, raw) {
             let r = Rect::from_points(*a, q);
             let v = egui::Rect::from_two_pos(m.to(*a), m.to(q));
-            p.rect_filled(v, 0, Color32::from_rgba_unmultiplied(240, 168, 64, 25));
-            p.rect_stroke(v, 0, Stroke::new(1.0, theme::AMBER), StrokeKind::Middle);
+            p.rect_filled(v, 0, Color32::from_rgba_unmultiplied(28, 104, 146, 28));
+            p.rect_stroke(v, 0, Stroke::new(1.0, theme::SELECT), StrokeKind::Middle);
             if resp.drag_stopped() {
                 // Dragging left picks anything touched; dragging right needs full enclosure.
                 let touch = q.x < a.x;
@@ -207,26 +230,72 @@ impl App {
             Tool::Select | Tool::Nodes => { let h = self.hit(q, reach); match h { Some(i) if shift => if let Some(k) = self.sel.iter().position(|s| *s == i) { self.sel.remove(k); } else { self.sel.push(i) }, Some(i) => self.sel = vec![i], None if !shift => self.sel.clear(), _ => {} } }
             Tool::Line | Tool::Curve => { if self.draft.len() > 2 && self.draft[0].distance(q) < reach * 1.5 { self.finish_draft(true) } else if self.draft.last().is_none_or(|l| l.distance(g) > 1e-6) { self.draft.push(g) } }
             Tool::Text => { let mut t = self.text.clone(); t.placement = Affine::translate(g.to_vec2()).as_coeffs(); match text::outline(&t) { Ok(b) if !b.is_empty() => { let i = self.doc.add("Text", b, self.layer); self.doc.shape_mut(i).unwrap().text = Some(t); self.sel = vec![i]; self.tool = Tool::Select; self.touch(true) } Ok(_) => self.fail("Type some text in the panel first."), Err(e) => self.fail(e) } }
+            Tool::Arc => { if self.draft.last().is_none_or(|l| l.distance(g) > 1e-6) { self.draft.push(g) } if self.draft.len() == 3 { let d = std::mem::take(&mut self.draft); match arc3(d[0], d[1], d[2]) { Some(b) => { self.sel = vec![self.doc.add("Arc", b, self.layer)]; self.touch(true) } None => self.fail("The three points are in a line.") } } }
+            Tool::Measure => { if self.draft.len() > 1 { self.draft.clear() } self.draft.push(g) }
             _ => {}
         } } }
-        if !self.draft.is_empty() {
-            if resp.double_clicked() || ui.input(|i| i.key_pressed(Key::Enter)) { self.finish_draft(false) }
+        if self.tool == Tool::Measure && !self.draft.is_empty() {
+            let a = self.draft[0];
+            if let Some(b) = self.draft.get(1).copied().or(snapped) {
+                p.line_segment([m.to(a), m.to(b)], Stroke::new(1.5, theme::ACCENT));
+                p.text(m.to(b) + vec2(12.0, 10.0), Align2::LEFT_TOP, format!("{:.3}   X {:.3}   Y {:.3}", a.distance(b) / u, (b.x - a.x).abs() / u, (b.y - a.y).abs() / u), FontId::proportional(13.0), theme::ACCENT);
+            }
+            if ui.input(|i| i.key_pressed(Key::Escape)) { self.draft.clear() }
+        } else if !self.draft.is_empty() {
+            if self.tool != Tool::Arc && (resp.double_clicked() || ui.input(|i| i.key_pressed(Key::Enter))) { self.finish_draft(false) }
             else if ui.input(|i| i.key_pressed(Key::Escape)) { self.draft.clear() }
-            else if let Some(g) = snapped { let mut v = self.draft.clone(); v.push(g); ghost(&if self.tool == Tool::Curve { smooth(&v, false) } else { geom::to_path(&[geom::Contour { pts: v, closed: false }]) }); }
-            for q in &self.draft { p.circle_filled(m.to(*q), 3.5, theme::AMBER); }
+            else if let Some(g) = snapped { let mut v = self.draft.clone(); v.push(g); ghost(&if let (Tool::Arc, [a, b, c]) = (self.tool, &v[..]) { arc3(*a, *b, *c).unwrap_or_default() } else if self.tool == Tool::Curve { smooth(&v, false) } else { geom::to_path(&[geom::Contour { pts: v, closed: false }]) }); }
+            for q in &self.draft { p.circle_filled(m.to(*q), 3.5, theme::SELECT); }
         } else if resp.hovered() && ui.input(|i| i.key_pressed(Key::Escape)) { self.sel.clear(); self.tool = Tool::Select }
 
         // Handles
         if let Some((_, c, r)) = self.bounds().filter(|_| self.tool == Tool::Select).map(|b| (b, [Point::new(b.x0, b.y0), Point::new(b.x1, b.y0), Point::new(b.x1, b.y1), Point::new(b.x0, b.y1)], Point::new(b.center().x, b.y1))) {
-            p.rect_stroke(egui::Rect::from_two_pos(m.to(c[0]), m.to(c[2])), 0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(240, 168, 64, 110)), StrokeKind::Middle);
-            for q in c { p.rect_filled(egui::Rect::from_center_size(m.to(q), vec2(8.0, 8.0)), 2, theme::AMBER); }
+            p.rect_stroke(egui::Rect::from_two_pos(m.to(c[0]), m.to(c[2])), 0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(222, 28, 150, 110)), StrokeKind::Middle);
+            for q in c { p.rect_filled(egui::Rect::from_center_size(m.to(q), vec2(8.0, 8.0)), 2, theme::SELECT); }
             let t = m.to(r) - vec2(0.0, 24.0);
-            p.line_segment([m.to(r), t], Stroke::new(1.0, theme::AMBER));
-            p.circle_filled(t, 5.0, theme::AMBER);
+            p.line_segment([m.to(r), t], Stroke::new(1.0, theme::SELECT));
+            p.circle_filled(t, 5.0, theme::SELECT);
         }
-        if self.tool == Tool::Nodes { for s in self.doc.shapes.iter().filter(|s| self.sel.contains(&s.id)) { for (_, _, q, end) in nodes(&s.path) { if end { p.rect_filled(egui::Rect::from_center_size(m.to(q), vec2(7.0, 7.0)), 1, theme::AMBER); } else { p.circle_stroke(m.to(q), 3.0, Stroke::new(1.2, theme::TEAL)); } } } }
-        if let Some(q) = raw { let o = self.doc.job.origin_xy(); p.text(rect.right_bottom() - vec2(10.0, 8.0), Align2::RIGHT_BOTTOM, format!("X {:.2}  Y {:.2} {}", (q.x - o.x) / u, (q.y - o.y) / u, self.doc.job.units.label()), FontId::monospace(12.0), theme::DIM); }
-        if self.doc.shapes.is_empty() && self.draft.is_empty() && self.stage == Stage::Draw { p.text(rect.center_top() + vec2(0.0, 14.0), Align2::CENTER_TOP, "Draw a shape, add one from the library, or import a file", FontId::proportional(14.0), theme::DIM); }
+        if self.tool == Tool::Nodes { for s in self.doc.shapes.iter().filter(|s| self.sel.contains(&s.id)) { for (_, _, q, end) in nodes(&s.path) { if end { p.rect_filled(egui::Rect::from_center_size(m.to(q), vec2(7.0, 7.0)), 1, theme::SELECT); } else { p.circle_stroke(m.to(q), 3.0, Stroke::new(1.2, theme::TEAL)); } } } }
+        self.cursor = raw;
+        if self.doc.shapes.is_empty() && self.draft.is_empty() { p.text(rect.center_bottom() - vec2(0.0, 14.0), Align2::CENTER_BOTTOM, "Draw a shape, add clipart, or import a file", FontId::proportional(13.0), theme::DIM); }
+
+        // Rulers
+        let r = ui.painter_at(full);
+        let (top, left) = (egui::Rect::from_min_max(full.min, pos2(full.max.x, rect.min.y)), egui::Rect::from_min_max(full.min, pos2(rect.min.x, full.max.y)));
+        for q in [top, left] { r.rect_filled(q, 0, theme::PANEL); }
+        let org = self.doc.job.origin_xy();
+        let big = [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 5000.0].into_iter().map(|s| s * if u > 1.0 { 0.1 } else { 1.0 }).find(|s| (*s * u) as f32 * m.z > 55.0).unwrap_or(1e4);
+        let tick = Stroke::new(1.0, theme::DIM);
+        for x_axis in [true, false] {
+            let (a, b) = if x_axis { (m.from(rect.min).x - org.x, m.from(rect.max).x - org.x) } else { (m.from(rect.max).y - org.y, m.from(rect.min).y - org.y) };
+            for i in (a / u / big * 10.0).floor() as i64..=(b / u / big * 10.0).ceil() as i64 {
+                let v = i as f64 * big / 10.0;
+                let q = m.to(org + Vec2::new(v * u, v * u));
+                let l = if i % 10 == 0 { 9.0 } else if i % 5 == 0 { 6.0 } else { 3.5 };
+                let g = || r.layout_no_wrap(format!("{}", (v * 1e4).round() / 1e4), FontId::proportional(10.0), theme::TEXT);
+                if x_axis && q.x > rect.min.x { r.line_segment([pos2(q.x, rect.min.y - l), pos2(q.x, rect.min.y)], tick); if i % 10 == 0 { r.galley(pos2(q.x + 3.0, full.min.y), g(), theme::TEXT); } }
+                if !x_axis && q.y > rect.min.y { r.line_segment([pos2(rect.min.x - l, q.y), pos2(rect.min.x, q.y)], tick); if i % 10 == 0 { let g = g(); r.add(egui::epaint::TextShape::new(pos2(full.min.x, q.y - 3.0), g, theme::TEXT).with_angle(-std::f32::consts::FRAC_PI_2)); } }
+            }
+        }
+        if let Some(q) = hover { r.line_segment([pos2(q.x, full.min.y), pos2(q.x, rect.min.y)], Stroke::new(1.0, theme::SELECT)); r.line_segment([pos2(full.min.x, q.y), pos2(rect.min.x, q.y)], Stroke::new(1.0, theme::SELECT)); }
+        r.rect_filled(egui::Rect::from_min_max(full.min, rect.min), 0, theme::PANEL);
+
+        // View buttons over the drawing
+        let bar = |ui: &mut egui::Ui, x: f32, n: f32, f: &mut dyn FnMut(&mut egui::Ui)| {
+            let b = egui::Rect::from_min_size(pos2(x, rect.min.y + 6.0), vec2(n * 30.0 + 6.0, 32.0));
+            ui.painter().rect_filled(b, 3, theme::PANEL.gamma_multiply(0.94));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(b.shrink(3.0)).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| { ui.spacing_mut().item_spacing.x = 4.0; f(ui) });
+        };
+        bar(ui, rect.min.x + 6.0, 3.0, &mut |ui| {
+            if theme::button(ui, Icon::Grid, "Show grid", self.show_grid, true, 26.0).clicked() { self.show_grid = !self.show_grid }
+            if theme::button(ui, Icon::Snap, "Snap to grid (F4). Hold Alt to switch off for one move", self.snap, true, 26.0).clicked() { self.snap = !self.snap }
+            if theme::button(ui, Icon::Paths, "Show toolpaths in the 2D view", self.show_paths, true, 26.0).clicked() { self.show_paths = !self.show_paths }
+        });
+        bar(ui, rect.max.x - 72.0, 2.0, &mut |ui| {
+            if theme::button(ui, Icon::Fit, "Zoom to the stock (F)", false, true, 26.0).clicked() { self.fit = true }
+            if theme::button(ui, Icon::ZoomSel, "Zoom to the selection", false, !self.sel.is_empty(), 26.0).clicked() { self.zoom_selection() }
+        });
     }
     fn usable(&self, l: usize) -> bool { let l = &self.doc.layers[l]; l.visible && !l.locked }
     /// Topmost shape at a point: outlines first, then the smallest filled shape around it.

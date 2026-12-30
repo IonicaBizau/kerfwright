@@ -53,7 +53,7 @@ pub struct Document {
 }
 impl Default for Document {
     fn default() -> Self {
-        Document { version: 1, job: Job::default(), layers: vec![Layer { name: "Layer 1".into(), color: [94, 200, 190], visible: true, locked: false }],
+        Document { version: 1, job: Job::default(), layers: vec![Layer { name: "Layer 1".into(), color: [24, 30, 38], visible: true, locked: false }],
             shapes: vec![], relief: Relief::default(), tools: tools::library(), toolpaths: vec![], next_id: 1 }
     }
 }

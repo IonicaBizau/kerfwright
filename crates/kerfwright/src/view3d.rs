@@ -9,9 +9,9 @@ struct Gpu { prog: Option<glow::Program>, vao: Option<glow::VertexArray>, vbo: O
 struct Run { field: Field, path: usize, at: usize }
 pub struct View3d {
     yaw: f32, pitch: f32, dist: f32, look: egui::Vec2, gpu: Arc<Mutex<Gpu>>, field: Option<Field>, run: Option<Run>, done: bool, playing: bool, speed: f32, lines: bool, shown: bool,
-    rx: Option<mpsc::Receiver<Field>>, pub finish_when_ready: bool, img: Option<(u64, Option<TextureHandle>)>,
+    drawn: (u64, Vec<u64>), rx: Option<mpsc::Receiver<Field>>, pub finish_when_ready: bool, img: Option<(u64, Option<TextureHandle>)>,
 }
-impl Default for View3d { fn default() -> Self { View3d { yaw: -0.5, pitch: 0.95, dist: 1.75, look: egui::Vec2::ZERO, gpu: Default::default(), field: None, run: None, done: false, playing: false, speed: 0.6, lines: false, shown: false, rx: None, finish_when_ready: false, img: None } } }
+impl Default for View3d { fn default() -> Self { View3d { yaw: -0.5, pitch: 0.95, dist: 1.75, look: egui::Vec2::ZERO, gpu: Default::default(), field: None, run: None, done: false, playing: false, speed: 0.6, lines: false, shown: false, drawn: (0, vec![]), rx: None, finish_when_ready: false, img: None } } }
 
 /// Stock surface plus side walls, 9 floats per vertex: position, normal, colour.
 fn mesh(f: &Field, thick: f32) -> Mesh {
@@ -46,7 +46,7 @@ fn mesh(f: &Field, thick: f32) -> Mesh {
 }
 
 impl Gpu {
-    unsafe fn draw(&mut self, gl: &glow::Context, mvp: [f32; 16], eye: [f32; 3], lines: bool) { unsafe {
+    unsafe fn draw(&mut self, gl: &glow::Context, mvp: [f32; 16], eye: [f32; 3]) { unsafe {
         if self.error.is_some() { return }
         if self.prog.is_none() {
             let head = if gl.version().is_embedded { "#version 300 es\nprecision highp float;\n" } else { "#version 330 core\n" };
@@ -80,13 +80,14 @@ impl Gpu {
         gl.uniform_1_f32(gl.get_uniform_location(p, "flat_").as_ref(), 0.0);
         gl.bind_vertex_array(self.vao); gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, self.ibo);
         gl.draw_elements(glow::TRIANGLES, self.count, glow::UNSIGNED_INT, 0);
-        if lines && self.lines > 0 { gl.uniform_1_f32(gl.get_uniform_location(p, "flat_").as_ref(), 1.0); gl.bind_vertex_array(self.line_vao); gl.draw_arrays(glow::LINES, 0, self.lines) }
+        if self.lines > 0 { gl.uniform_1_f32(gl.get_uniform_location(p, "flat_").as_ref(), 1.0); gl.bind_vertex_array(self.line_vao); gl.draw_arrays(glow::LINES, 0, self.lines) }
         gl.bind_vertex_array(None); gl.disable(glow::DEPTH_TEST); gl.enable(glow::BLEND);
     } }
 }
 
 impl View3d {
     pub fn reset(&mut self) { self.field = None; self.run = None; self.done = false; self.playing = false; self.rx = None; self.shown = false }
+    pub fn aim(&mut self, top: bool) { let d = View3d::default(); self.dist = d.dist; self.look = d.look; if top { self.yaw = 0.0; self.pitch = 1.55 } else { self.yaw = d.yaw; self.pitch = d.pitch } }
     pub fn working(&self) -> bool { self.rx.is_some() || self.finish_when_ready }
     /// Shaded picture of the relief for the 2D view.
     pub fn relief_image(&mut self, ctx: &egui::Context, doc: &Document, rev: u64) -> Option<TextureHandle> {
@@ -110,8 +111,7 @@ impl App {
     fn active(&self) -> Vec<(Tool, Arc<Vec<kerf_core::cam::Move>>)> { self.doc.toolpaths.iter().filter(|t| t.visible && !t.stale).map(|t| (self.doc.tools[t.tool].clone(), t.moves.clone())).collect() }
     fn fresh(&self) -> Field { let j = &self.doc.job; sim::stock(j, (j.width * j.height / 420_000.0).sqrt().max(0.1)) }
     pub fn preview_controls(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Cut preview");
-        ui.label("Removes material with the real cutter shapes. Rapid moves cut too, so collisions show up.");
+        ui.weak("Cuts a virtual board with the real tool shapes. Rapid moves cut too, so collisions show up.");
         let ready = !self.active().is_empty();
         ui.add_enabled_ui(ready && self.view.rx.is_none(), |ui| {
             ui.horizontal(|ui| {
@@ -165,16 +165,27 @@ impl App {
             ui.ctx().request_repaint();
         } }
         let j = self.doc.job.clone();
-        if !self.view.shown {
+        let key = (self.rev, self.sel.clone());
+        // While something is being dragged, keep the last surface instead of rebuilding it every frame.
+        let hold = self.view.field.is_none() && self.view.gpu.lock().unwrap().count > 0 && ui.input(|i| i.pointer.any_down());
+        if !self.view.shown && !hold || self.view.drawn != key {
+            let surface = !self.view.shown && !hold;
             // Before cutting, show the relief design if there is one, else plain stock.
-            if self.view.field.is_none() { self.view.field = Some(if self.active().is_empty() { relief::surface(&self.doc).unwrap_or_else(|| self.fresh()) } else { self.fresh() }) }
+            if surface && self.view.field.is_none() { self.view.field = Some(if self.page != crate::app::Page::Preview { relief::surface(&self.doc).unwrap_or_else(|| self.fresh()) } else { self.fresh() }) }
             let mut g = self.view.gpu.lock().unwrap();
-            g.mesh = Some(mesh(self.view.field.as_ref().unwrap(), j.thickness as f32));
+            if surface { g.mesh = Some(mesh(self.view.field.as_ref().unwrap(), j.thickness as f32)); }
             let mut v: Vec<f32> = vec![];
-            if self.view.lines { for (_, m) in self.active() { for w in m.windows(2) { let c = if w[1].kind == Kind::Rapid { [0.94, 0.43, 0.39] } else { [0.35, 0.62, 1.0] }; for q in w { v.extend([q.x as f32, q.y as f32, q.z as f32 + 0.05, 0.0, 0.0, 1.0]); v.extend(c) } } } }
+            for s in self.doc.shapes.iter().filter(|s| self.doc.layers[s.layer].visible) {
+                let l = self.doc.layers[s.layer].color;
+                let c = if self.sel.contains(&s.id) { [0.87, 0.11, 0.59] } else { l.map(|c| c as f32 / 255.0) };
+                let top = |q: &kerf_core::kurbo::Point| self.view.field.as_ref().map_or(0.0, |f| if self.view.done || self.view.run.is_some() { 0.0 } else { f.at(*q) as f32 });
+                for k in s.contours() { let n = k.pts.len(); for i in 0..if k.closed { n } else { n - 1 } { for q in [&k.pts[i], &k.pts[(i + 1) % n]] { v.extend([q.x as f32, q.y as f32, top(q) + 0.15, 0.0, 0.0, 1.0]); v.extend(c) } } }
+            }
+            if self.view.lines { for (_, m) in self.active() { for w in m.windows(2) { let c = if w[1].kind == Kind::Rapid { [0.78, 0.16, 0.16] } else { [0.08, 0.36, 0.84] }; for q in w { v.extend([q.x as f32, q.y as f32, q.z as f32 + 0.05, 0.0, 0.0, 1.0]); v.extend(c) } } } }
             g.path = Some(v);
             drop(g);
-            self.view.shown = true;
+            if surface { self.view.shown = true }
+            self.view.drawn = key;
         }
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let v = &mut self.view;
@@ -182,7 +193,7 @@ impl App {
         if resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) { let d = resp.drag_delta() * v.dist * 0.0012; let (s, c) = v.yaw.sin_cos(); v.look += vec2(-d.x * c + d.y * s, d.x * s + d.y * c) }
         if resp.hovered() { v.dist = (v.dist * (-ui.input(|i| i.smooth_scroll_delta.y) * 0.002).exp()).clamp(0.08, 6.0) }
         if resp.double_clicked() { let f = View3d::default(); v.yaw = f.yaw; v.pitch = f.pitch; v.dist = f.dist; v.look = f.look }
-        ui.painter().rect_filled(rect, 0, Color32::from_rgb(30, 35, 42));
+        ui.painter().rect_filled(rect, 0, theme::BG);
         let size = j.width.max(j.height) as f32;
         let t = [j.width as f32 / 2.0 + v.look.x * size, j.height as f32 / 2.0 + v.look.y * size, -j.thickness as f32 / 2.0];
         let r = v.dist * size;
@@ -196,13 +207,21 @@ impl App {
         let (near, far) = (size * 0.01, size * 12.0);
         let k = 1.0 / (0.6f32 / 2.0).tan();
         let a = rect.width() / rect.height();
+        // Narrow views zoom out so the whole board still fits.
+        let k = k * (a / 1.35).min(1.0);
         let row = |v: [f32; 3], s: f32| [v[0] * s, v[1] * s, v[2] * s, -dot(v, eye) * s];
         let (x, y, z) = (row(right, k / a), row(up, k), row(back, 1.0));
         let (p, q) = ((far + near) / (near - far), 2.0 * far * near / (near - far));
         let mut m = [0f32; 16];
         for c in 0..4 { m[c * 4] = x[c]; m[c * 4 + 1] = y[c]; m[c * 4 + 2] = p * z[c] + if c == 3 { q } else { 0.0 }; m[c * 4 + 3] = -z[c] }
-        let (gpu, lines) = (v.gpu.clone(), v.lines);
-        ui.painter().add(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(move |_, painter| unsafe { gpu.lock().unwrap().draw(painter.gl(), m, eye, lines) })) });
+        let gpu = v.gpu.clone();
+        ui.painter().add(egui::PaintCallback { rect, callback: Arc::new(egui_glow::CallbackFn::new(move |_, painter| unsafe { gpu.lock().unwrap().draw(painter.gl(), m, eye) })) });
+        let b = egui::Rect::from_min_size(rect.right_top() + vec2(-72.0, 6.0), vec2(66.0, 32.0));
+        ui.painter().rect_filled(b, 3, theme::PANEL);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(b.shrink(3.0)).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+            if theme::button(ui, theme::Icon::Iso, "Angled view", false, true, 26.0).clicked() { self.view.aim(false) }
+            if theme::button(ui, theme::Icon::Top, "View from above", false, true, 26.0).clicked() { self.view.aim(true) }
+        });
         ui.painter().text(rect.left_bottom() + vec2(12.0, -10.0), egui::Align2::LEFT_BOTTOM, "Drag to orbit, right-drag to pan, scroll to zoom, double-click to reset", egui::FontId::proportional(12.0), theme::DIM);
     }
 }

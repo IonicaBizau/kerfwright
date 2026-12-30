@@ -4,11 +4,11 @@ use kerf_core::{geom, kurbo::{Affine, Point}, plugin::{Item, ItemKind, Library}}
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::mpsc};
 
 const PX: usize = 88;
-pub struct Shelf { pub lib: Library, search: String, category: String, pick: Option<Item>, size: f64, thumbs: HashMap<String, Option<TextureHandle>>, tx: mpsc::Sender<(String, ColorImage)>, rx: mpsc::Receiver<(String, ColorImage)>, left: usize }
+pub struct Shelf { pub lib: Library, search: String, category: String, pub pick: Option<Item>, size: f64, thumbs: HashMap<String, Option<TextureHandle>>, tx: mpsc::Sender<(String, ColorImage)>, rx: mpsc::Receiver<(String, ColorImage)>, left: usize }
 pub fn plugin_dir() -> Option<PathBuf> { config_dir().map(|c| c.join("plugins")) }
 
 fn thumb(it: &Item) -> ColorImage {
-    let mut px = vec![Color32::from_rgb(38, 44, 52); PX * PX];
+    let mut px = vec![Color32::from_rgb(250, 251, 252); PX * PX];
     if it.kind == ItemKind::Heightmap {
         if let Ok(r) = it.heightmap(PX) {
             // Imported files keep their own resolution.
@@ -26,7 +26,7 @@ fn thumb(it: &Item) -> ColorImage {
         let s = PX as f64;
         for y in 0..PX { for x in 0..PX {
             let n = [(0.25, 0.25), (0.75, 0.75), (0.25, 0.75), (0.75, 0.25)].iter().filter(|o| geom::inside(&mp, Point::new((x as f64 + o.0) / s * 1.12 - 0.56, 0.56 - (y as f64 + o.1) / s * 1.12))).count();
-            if n > 0 { let t = n as f32 / 4.0; px[y * PX + x] = Color32::from_rgb(38, 44, 52).lerp_to_gamma(theme::TEXT, t) }
+            if n > 0 { let t = n as f32 / 4.0; px[y * PX + x] = Color32::from_rgb(250, 251, 252).lerp_to_gamma(theme::TEXT, t) }
         } }
     }
     ColorImage::new([PX, PX], px)
@@ -89,7 +89,7 @@ impl App {
                 let it = &s.lib.items[i];
                 let (rect, resp) = ui.allocate_exact_size(cell, Sense::click());
                 let on = s.pick.as_ref().is_some_and(|p| p.name == it.name && p.plugin == it.plugin);
-                ui.painter().rect_filled(rect, 5, if on { Color32::from_rgb(122, 82, 26) } else if resp.hovered() { theme::BOARD } else { Color32::from_rgb(38, 44, 52) });
+                ui.painter().rect_filled(rect, 5, if on { theme::PICK } else if resp.hovered() { theme::BOARD } else { Color32::from_rgb(250, 251, 252) });
                 let key = format!("{}/{}/{}", it.plugin, it.category, it.name);
                 match s.thumbs.get(&key) {
                     Some(Some(t)) => { ui.painter().image(t.id(), egui::Rect::from_min_size(egui::pos2(rect.center().x - 42.0, rect.min.y + 3.0), vec2(84.0, 84.0)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); }
@@ -110,7 +110,7 @@ impl App {
         let c = Point::new(j.width / 2.0, j.height / 2.0);
         let r = match it.kind {
             ItemKind::Vector => it.vector().map(|p| { self.sel = vec![self.doc.add(&it.name, Affine::translate(c.to_vec2()) * Affine::scale(self.shelf.size) * p, self.layer)]; self.touch(true) }),
-            ItemKind::Heightmap => it.heightmap(640).map(|r| self.add_relief(&it.name, r, None)),
+            ItemKind::Heightmap => it.heightmap(640).map(|r| { let tab = self.left; self.add_relief(&it.name, r, None); self.left = tab }),
             ItemKind::Gadget => it.gadget(&self.doc, &self.sel).map(|p| {
                 // Separate outlines stay individually selectable.
                 let v = geom::flatten(&p, geom::TOL);

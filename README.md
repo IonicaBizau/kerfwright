@@ -6,8 +6,9 @@ It is an independent project with its own code, design and artwork, and is not c
 **Run it:** `cargo run --release`   **Sample project:** `cargo run --release -- --demo`
 
 ## What it does
-- **Draw:** shapes, polylines, curves, node editing, editable text, layers, align, weld/subtract/overlap, offset, arrays. Imports SVG and DXF; exports both.
-- **Relief:** surfaces raised from vectors, pictures (white is high), STL models and library heightmaps. Exports STL.
+- **Layout:** design panel on the left, 2D and 3D views in the middle (single or tiled), toolpaths on the right, like Vectric Aspire.
+- **Draw:** shapes, polylines, arcs, curves, node editing, editable text, layers, align, weld/subtract/overlap, offset, rounded corners, array and circular copies, measuring. Imports SVG and DXF; exports both.
+- **Components:** surfaces raised from vectors, pictures (white is high), STL models and library heightmaps. Exports STL.
 - **Toolpaths:** profile with ramps and tabs, pocket, V-carve, engrave, drill, 3D roughing and finishing.
 - **Nesting:** packs parts by true outline with a set gap, rotation and copies.
 - **Inlays:** matching pocket and plug, V-carved or straight-sided.
@@ -16,13 +17,13 @@ It is an independent project with its own code, design and artwork, and is not c
 - **Library and plugins:** 353 bundled items, all adjustable. See [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Before you cut
-Set feeds and speeds for your own machine in Machine > Tool library, check the preview, and run an air cut first.
+Set feeds and speeds for your own machine in Toolpaths > Tool Database, check the preview, and run an air cut first.
 The G-code has not been tried on a physical machine.
 
 ## Limits
 - Opens `.kerf` projects, not Vectric's `.crv` / `.crv3d`. Move drawings across as SVG or DXF.
 - Curves are cut as short straight moves (G1); arcs (G2/G3) are not written.
-- No two-sided, rotary, multi-sheet nesting, or freehand 3D sculpting tools yet.
+- Not built yet: two-sided and rotary jobs, multiple sheets, 3D sculpting and two-rail sweep, text on a curve, bitmap tracing, scissors trim, dimensions, separate last pass, leads, toolpath templates and job sheets.
 
 ## Code
 `crates/kerf-core` has the geometry, toolpaths, simulator, G-code and plugins; `crates/kerfwright` is the interface; `plugins` holds the bundled packs.
