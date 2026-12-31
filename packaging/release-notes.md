@@ -1,10 +1,12 @@
 Kerfwright is free to use and paid for by donations: **[donate with PayPal](https://paypal.me/ionicabizau)**.
 
-**New in 0.2.0**
-- New layout: design panel, tiled 2D and 3D views, and toolpath panel.
-- Profile toolpaths: separate last pass, smooth, zig zag and spiral ramps, straight and circular leads, overcut, and a choice of cutting order.
-- Toolpath templates and printable job sheets.
-- Arcs, circles, measuring, circular copy, rounded corners and exact sizes.
+**New in 0.3.0**
+- Right-click menus on toolpaths, vectors, points, layers, components and the 3D view.
+- The toolpath list stays in view below every form. F11 and F12 show or hide the side panels.
+- Ramps fixed: open vectors no longer plunge straight down, smooth ramps carry on into the next pass without lifting, and a requested angle is kept on short contours.
+- Ramps can follow the lead in. Passes after the first no longer plunge at the start of the lead.
+- Ramps now run at the plunge rate, so recalculated profiles with ramps can take longer.
+- Clearer forms, with diagrams beside the settings, and direction arrows on the chosen toolpath.
 
 **Downloads**
 - Windows: `kerfwright-windows-x64.zip`. Unzip it and run `kerfwright.exe`.

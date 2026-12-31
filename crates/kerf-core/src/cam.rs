@@ -31,7 +31,8 @@ pub struct Finish {
     /// Material left for a final full-depth pass. Zero means no separate pass.
     pub last: f64, pub last_reverse: bool,
     pub ramp: Ramp, /// Slope in degrees. Replaces the ramp distance.
-    pub ramp_angle: Option<f64>,
+    pub ramp_angle: Option<f64>, /// Come down along the lead in, so the contour itself is cut level.
+    pub ramp_on_lead: bool,
     pub lead: Lead, pub lead_len: f64, pub lead_out: bool, pub overcut: f64,
     pub order: Order,
 }
@@ -88,7 +89,8 @@ impl Toolpath {
     }
 }
 
-struct Out { moves: Vec<Move>, safe: f64 }
+struct Out { moves: Vec<Move>, safe: f64, /// Sloping descents run at the plunge rate.
+    slow_ramps: bool }
 impl Out {
     fn pos(&self) -> Option<P3> { self.moves.last().map(|m| (Point::new(m.x, m.y), m.z)) }
     fn push(&mut self, p: Point, z: f64, kind: Kind) { self.moves.push(Move { x: p.x, y: p.y, z, kind }) }
@@ -105,7 +107,7 @@ impl Out {
             let Some((q, h)) = self.pos() else { continue };
             let xy = q.distance(p);
             if xy < 1e-9 && (h - z).abs() < 1e-9 { continue }
-            self.push(p, z, if z < h && xy < (h - z) { Kind::Plunge } else { Kind::Cut });
+            self.push(p, z, if z < h && (xy < h - z || self.slow_ramps && h - z > 1e-6) { Kind::Plunge } else { Kind::Cut });
         }
     }
 }
@@ -178,15 +180,18 @@ impl Track {
     /// How far apart two places are, the short way round.
     fn gap(&self, a: f64, b: f64) -> f64 { if self.closed { let u = (a - b).rem_euclid(self.total); u.min(self.total - u) } else { (a - b).abs() } }
     /// Follows the contour from its start to `end`, lifted over tabs.
-    fn walk(&self, end: f64, tabs: &Tabs, height: impl Fn(f64) -> f64) -> Vec<P3> {
-        let height = |s: f64| { let b = height(s); if tabs.at.iter().any(|m| self.gap(s, *m) < tabs.width / 2.0 - 1e-7) { b.max(tabs.top) } else { b } };
-        let mut stops = vec![0.0, end];
-        for k in -1..4 {
+    fn walk(&self, end: f64, tabs: &Tabs, height: impl Fn(f64) -> f64) -> Vec<P3> { self.follow(0.0, end, tabs, height) }
+    /// The same from `from`, for `len`. Heights are given by the distance travelled.
+    fn follow(&self, from: f64, len: f64, tabs: &Tabs, height: impl Fn(f64) -> f64) -> Vec<P3> {
+        let end = from + len;
+        let height = |s: f64| { let b = height(s - from); if tabs.at.iter().any(|m| self.gap(s, *m) < tabs.width / 2.0 - 1e-7) { b.max(tabs.top) } else { b } };
+        let mut stops = vec![from, end];
+        for k in -1..=(end / self.total.max(1e-9)).ceil() as i64 {
             let base = self.total * k as f64;
             stops.extend(self.knots.iter().map(|q| q.0 + base));
             for m in &tabs.at { for d in [-0.5, 0.5] { stops.push(m + base + d * tabs.width) } }
         }
-        stops.retain(|v| (0.0..=end + 1e-9).contains(v));
+        stops.retain(|v| (from..=end + 1e-9).contains(v));
         stops.sort_by(f64::total_cmp);
         stops.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
         let mut out: Vec<P3> = vec![];
@@ -210,35 +215,79 @@ fn join(a: &mut Vec<P3>, b: Vec<P3>) {
     a.extend(b.into_iter().skip(same as usize));
 }
 
-/// Every pass over one contour, from `start` down through `levels`.
-fn passes(k: &Track, start: f64, levels: &[f64], ramp: f64, f: &Finish, tabs: &Tabs) -> Vec<Vec<P3>> {
+/// How the cutter comes down onto one contour.
+#[derive(Clone, Copy)]
+struct Descent { ramp: f64, /// Only a sliver is left beside the contour, so a short ramp is enough.
+    cleared: bool }
+impl Descent {
+    fn on(&self, f: &Finish) -> bool { self.ramp > 0.0 && !(f.ramp_on_lead && f.lead != Lead::None) }
+    /// Distance to travel along the contour while coming down by `drop`.
+    fn run(&self, k: &Track, drop: f64, f: &Finish) -> f64 {
+        let run = f.ramp_angle.map_or(self.ramp, |a| drop / a.to_radians().tan());
+        if self.cleared { run.min(k.total) } else { run }
+    }
+}
+
+/// Down and back along the start of a contour from `z0` to `z`, ending where it began. Turns as often as the slope needs.
+fn zigzag(k: &Track, z0: f64, z: f64, travel: f64, longest: f64, tabs: &Tabs) -> Vec<P3> {
+    let pairs = (travel / (2.0 * longest) - 1e-9).ceil().max(1.0);
+    let leg = travel / (2.0 * pairs);
+    let drop = (z - z0) / (2.0 * pairs);
+    let mut v = vec![];
+    for i in 0..pairs as usize {
+        let top = z0 + 2.0 * i as f64 * drop;
+        join(&mut v, k.walk(leg, tabs, |s| top + drop * s / leg));
+        let mut back = k.walk(leg, tabs, |s| top + drop * (2.0 - s / leg));
+        back.reverse();
+        join(&mut v, back);
+    }
+    v
+}
+
+/// Every pass over one contour, from `start` down through `levels`. Leads need each pass to begin at the same place.
+fn passes(k: &Track, start: f64, levels: &[f64], how: Descent, f: &Finish, tabs: &Tabs) -> Vec<Vec<P3>> {
     let none = Tabs { at: vec![], ..*tabs };
     let over = if k.closed { f.overcut.min(k.total) } else { 0.0 };
     let mut top = -start;
     let mut out = vec![];
-    let mut spiral = vec![];
-    for &z in levels {
+    let mut chain = vec![];
+    // Where the next chained pass begins, measured along the contour.
+    let mut at = 0.0;
+    for (i, &z) in levels.iter().enumerate() {
         let z0 = std::mem::replace(&mut top, z);
         let tabs = if z < tabs.top { tabs } else { &none };
-        // Total distance over which to come down.
-        let run = f.ramp_angle.map_or(ramp, |a| (z0 - z) / a.to_radians().tan());
+        let slope = |s: f64, run: f64| if s < run { z0 + (z - z0) * s / run } else { z };
+        if !how.on(f) { out.push(k.walk(k.total + over, tabs, |_| z)); continue }
+        let run = how.run(k, z0 - z, f);
         match f.ramp {
-            _ if ramp <= 0.0 => out.push(k.walk(k.total + over, tabs, |_| z)),
-            Ramp::Smooth => { let run = if k.closed { run.min(k.total) } else { 0.0 }; out.push(k.walk(k.total + run + over, tabs, |s| if s < run { z0 + (z - z0) * s / run } else { z })) }
-            Ramp::ZigZag => {
-                let far = if f.ramp_angle.is_some() { run / 2.0 } else { run }.min(k.total);
-                let mut v = k.walk(far, tabs, |s| z0 + (z - z0) * s / far / 2.0);
-                let mut back = k.walk(far, tabs, |s| z0 + (z - z0) * (1.0 - s / far / 2.0));
-                back.reverse();
-                join(&mut v, back);
+            Ramp::Smooth if k.closed && f.lead == Lead::None => { join(&mut chain, k.follow(at, run + k.total + over, tabs, |s| slope(s, run))); at = (at + run + over) % k.total }
+            Ramp::Smooth if k.closed => out.push(k.walk(run + k.total + over, tabs, |s| slope(s, run))),
+            Ramp::Spiral if k.closed => join(&mut chain, k.walk(k.total, tabs, |s| slope(s, k.total))),
+            // An open vector cannot be followed round, so come down along it in alternate directions.
+            Ramp::Spiral => {
+                let mut v = k.walk(k.total, tabs, |s| slope(if i % 2 == 0 { s } else { k.total - s }, k.total));
+                if i % 2 == 1 { v.reverse() }
+                join(&mut chain, v)
+            }
+            _ => {
+                // A ramp by distance goes that far and back again; one by angle turns after at most that distance.
+                let travel = if f.ramp_angle.is_some() || f.ramp == Ramp::Smooth { run } else { 2.0 * run };
+                let longest = if f.ramp == Ramp::Smooth { k.total } else { how.ramp.min(k.total) };
+                let mut v = zigzag(k, z0, z, travel, longest, tabs);
                 join(&mut v, k.walk(k.total + over, tabs, |_| z));
                 out.push(v);
             }
-            Ramp::Spiral if !k.closed => out.push(k.walk(k.total, tabs, |_| z)),
-            Ramp::Spiral => join(&mut spiral, k.walk(k.total, tabs, |s| z0 + (z - z0) * s / k.total)),
         }
     }
-    if !spiral.is_empty() { join(&mut spiral, k.walk(k.total + over, tabs, |_| top)); out.push(spiral) }
+    if !chain.is_empty() {
+        if f.ramp == Ramp::Spiral {
+            let tabs = if top < tabs.top { tabs } else { &none };
+            let mut v = k.walk(k.total + over, tabs, |_| top);
+            if !k.closed && levels.len() % 2 == 1 { v.reverse() }
+            join(&mut chain, v)
+        }
+        out.push(chain)
+    }
     out
 }
 
@@ -251,10 +300,10 @@ fn lead_in(lead: Lead, len: f64, p: Point, t: Vec2, n: Vec2) -> Vec<Point> {
     }
 }
 
-struct Cutting<'a> { ramp: f64, f: Finish, walls: &'a Walls }
+struct Cutting<'a> { f: Finish, walls: &'a Walls }
 impl Cutting<'_> {
     /// Moves a closed contour's start to a place where the leads clear the part and every tab. Returns the leads.
-    fn place(&self, c: &Contour, dist: f64, waste_left: bool, first_drop: f64, tabs: impl Fn(&Track) -> Vec<f64>, width: f64) -> Option<(Contour, Vec<Point>, Vec<Point>)> {
+    fn place(&self, c: &Contour, dist: f64, waste_left: bool, how: Descent, first_drop: f64, tabs: impl Fn(&Track) -> Vec<f64>, width: f64) -> Option<(Contour, Vec<Point>, Vec<Point>)> {
         let f = &self.f;
         let n = c.pts.len();
         let spots = (0..n).flat_map(|i| [Some((i, 0.0)), (c.pts[i].distance(c.pts[(i + 1) % n]) > 1.0).then_some((i, 0.5))]).flatten();
@@ -264,7 +313,7 @@ impl Cutting<'_> {
             v.pts.rotate_left(i);
             if u > 0.0 { let m = v.pts[0].lerp(v.pts[1 % n], u); let p = v.pts.remove(0); v.pts.insert(0, m); v.pts.push(p) }
             let k = Track::new(&v);
-            let run = if self.ramp > 0.0 && f.ramp == Ramp::Smooth { f.ramp_angle.map_or(self.ramp, |a| first_drop / a.to_radians().tan()).min(k.total) } else { 0.0 };
+            let run = if how.on(f) && f.ramp == Ramp::Smooth { how.run(&k, first_drop, f) } else { 0.0 };
             let end = run + f.overcut.min(k.total);
             let dir = |s: f64, back: bool| { let e = (k.total * 1e-4).min(0.01); let (a, b) = if back { (k.at(if s > e { s - e } else { s + k.total - e }), k.at(s)) } else { (k.at(s), k.at(s + e)) }; (b - a).normalize() };
             let side = |t: Vec2| if waste_left { Vec2::new(-t.y, t.x) } else { Vec2::new(t.y, -t.x) };
@@ -357,7 +406,7 @@ pub fn calculate(doc: &Document, op: &Operation, tool: usize, sources: &[u64]) -
         ensure!(start + depth <= doc.job.thickness + 2.0, "The cut goes {:.1} mm below the stock.", start + depth - doc.job.thickness);
         Ok(())
     };
-    let mut out = Out { moves: vec![], safe: doc.job.safe_z };
+    let mut out = Out { moves: vec![], safe: doc.job.safe_z, slow_ramps: matches!(op, Operation::Profile { .. }) };
     match *op {
         Operation::Profile { side, start, depth, climb, allowance, ramp, tabs, tab_len, tab_height, finish: f } => {
             check(start, depth)?;
@@ -382,26 +431,40 @@ pub fn calculate(doc: &Document, op: &Operation, tool: usize, sources: &[u64]) -
             let walls = Walls::new(&closed);
             let each: Vec<Track> = cs.iter().map(Track::new).collect();
             let rank = |c: &Contour| (0..each.len()).min_by(|a, b| each[*a].nearest(c.pts[0]).0.total_cmp(&each[*b].nearest(c.pts[0]).0)).unwrap_or(0);
-            let cutting = Cutting { ramp, f: Finish { lead, ..f }, walls: &walls };
+            let cutting = Cutting { f: Finish { lead, ..f }, walls: &walls };
             let lv = levels(start, depth, t.pass_depth);
             let bottom = -(start + depth);
             let (width, top) = (tab_len + t.diameter, bottom + tab_height);
             let even = |k: &Track| (0..tabs).map(|i| k.total * (i as f64 + 0.5) / tabs as f64).collect::<Vec<_>>();
             // Inner cut-outs first, while the part is still held by its surroundings.
             let split = |v: Vec<Contour>| -> [Vec<Contour>; 2] { let (a, b) = v.into_iter().partition(|c| !on && c.signed_area() < 0.0); [a, b] };
-            let mut run = |c: Contour, dist: f64, flip: bool, lv: &[f64], marks: &dyn Fn(&Track) -> Vec<f64>| -> Result<Vec<Point>> {
+            let mut run = |c: Contour, dist: f64, flip: bool, lv: &[f64], cleared: bool, marks: &dyn Fn(&Track) -> Vec<f64>| -> Result<Vec<Point>> {
                 let mut c = c;
+                let how = Descent { ramp, cleared };
                 let (mut enter, mut leave) = (vec![], vec![]);
                 if lead != Lead::None && c.closed {
                     let left = (side == Side::Inside) != flip;
-                    (c, enter, leave) = cutting.place(&c, dist, left, lv.first().map_or(0.0, |z| -start - z), marks, width)
+                    (c, enter, leave) = cutting.place(&c, dist, left, how, lv.first().map_or(0.0, |z| -start - z), marks, width)
                         .ok_or_else(|| anyhow::anyhow!("There is no room for the leads{}. Shorten the lead{}.", if tabs > 0 { " between the tabs" } else { "" }, if tabs > 0 { " or use fewer tabs" } else { "" }))?;
                 }
                 let k = Track::new(&c);
                 let tb = Tabs { at: marks(&k), width, top };
-                for mut p in passes(&k, start, lv, ramp, &cutting.f, &tb) {
+                let slide = ramp > 0.0 && cutting.f.ramp_on_lead;
+                // Depth the lead has been cleared to by the passes so far.
+                let mut open = -start;
+                for mut p in passes(&k, start, lv, how, &cutting.f, &tb) {
                     let (a, b) = (p[0].1, p[p.len() - 1].1);
-                    let mut v: Vec<P3> = enter.iter().map(|q| (*q, a)).collect();
+                    let mut v: Vec<P3> = vec![];
+                    if !enter.is_empty() {
+                        if ramp > 0.0 && a < open - 1e-9 {
+                            let k = Track::new(&Contour { pts: enter.clone(), closed: false });
+                            let drop = open - a;
+                            let travel = match cutting.f.ramp_angle { Some(a) if !slide => drop / a.to_radians().tan(), _ => 2.0 * k.total * (drop / t.pass_depth - 1e-9).ceil().max(1.0) };
+                            v = zigzag(&k, open, a, travel, k.total, &Tabs { at: vec![], width: 0.0, top: 0.0 });
+                        }
+                        open = a;
+                        join(&mut v, enter.iter().map(|q| (*q, a)).collect());
+                    }
                     v.append(&mut p);
                     v.extend(leave.iter().map(|q| (*q, b)));
                     out.cut(&v);
@@ -414,7 +477,7 @@ pub fn calculate(doc: &Document, op: &Operation, tool: usize, sources: &[u64]) -
                 let mut marks = vec![];
                 let group: Vec<Contour> = group.into_iter().map(|c| direct(c, flip)).collect();
                 let done: Vec<Track> = group.iter().map(Track::new).collect();
-                for c in arrange(group, at, f.order, rank) { at = c.pts[0]; marks.extend(run(c, d + last, flip, &lv, &even)?) }
+                for c in arrange(group, at, f.order, rank) { at = c.pts[0]; marks.extend(run(c, d + last, flip, &lv, false, &even)?) }
                 if last <= 0.0 { continue }
                 let flip = flip != f.last_reverse;
                 let fine: Vec<Contour> = fine.into_iter().map(|c| direct(c, flip)).collect();
@@ -427,7 +490,7 @@ pub fn calculate(doc: &Document, op: &Operation, tool: usize, sources: &[u64]) -
                     let open = c.pts.iter().all(|p| done.iter().any(|k| k.nearest(*p).0 <= last * 3.0 + 0.1));
                     let mine: Vec<Point> = marks.iter().copied().filter(|p| Track::new(&c).nearest(*p).0 <= home(*p) + 1e-6).collect();
                     let near = |k: &Track| if mine.is_empty() { even(k) } else { mine.iter().map(|p| k.nearest(*p).1).collect() };
-                    run(c, d, flip, if open { &lv[lv.len() - 1..] } else { &lv }, &near)?;
+                    run(c, d, flip, if open { &lv[lv.len() - 1..] } else { &lv }, open, &near)?;
                 }
             }
         }

@@ -15,10 +15,10 @@ For Windows, macOS and Linux, written in Rust, with its own code, design and art
 **Run it:** `cargo run --release`   **Sample project:** `cargo run --release -- --demo`
 
 ## What it does
-- **Layout:** design panel on the left, 2D and 3D views in the middle (single or tiled), toolpaths on the right.
+- **Layout:** design panel on the left, 2D and 3D views in the middle (single or tiled), toolpaths on the right, with the toolpath list always in view below them. Right-click toolpaths, vectors, points, layers and components for their menus.
 - **Draw:** shapes, polylines, arcs, curves, node editing, editable text, layers, align, weld/subtract/overlap, offset, rounded corners, array and circular copies, measuring. Imports SVG and DXF; exports both.
 - **Components:** surfaces raised from vectors, pictures (white is high), STL models and library heightmaps. Exports STL.
-- **Toolpaths:** profile with tabs, ramps (smooth, zig zag, spiral), leads, a separate last pass and a choice of cutting order; pocket, V-carve, engrave, drill, 3D roughing and finishing.
+- **Toolpaths:** profile with tabs, ramps (smooth, zig zag, spiral, or along the lead in), leads, a separate last pass and a choice of cutting order; pocket, V-carve, engrave, drill, 3D roughing and finishing.
 - **Templates and job sheets:** reuse toolpath settings in other projects, and print a summary for the machine.
 - **Nesting:** packs parts by true outline with a set gap, rotation and copies.
 - **Inlays:** matching pocket and plug, V-carved or straight-sided.

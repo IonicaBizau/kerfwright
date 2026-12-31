@@ -72,7 +72,7 @@ impl App {
         if let Some(p) = &mut s.pick {
             if kinds.contains(&p.kind) {
                 egui::Frame::new().fill(theme::BOARD).inner_margin(8).corner_radius(6).show(ui, |ui| {
-                    ui.strong(&p.name);
+                    ui.label(theme::bold(&p.name));
                     egui::ScrollArea::vertical().id_salt("params").max_height(170.0).show(ui, |ui| egui::Grid::new("p").num_columns(2).show(ui, |ui| {
                         for (d, v) in p.params.iter().zip(&mut p.values) { ui.label(&d.label); ui.add(egui::DragValue::new(v).range(d.min..=d.max).speed(if d.whole { 0.05 } else { (d.max - d.min) / 300.0 }).max_decimals(if d.whole { 0 } else { 3 })); ui.end_row(); }
                         if p.kind == ItemKind::Vector { ui.label("Size"); crate::panels::length(ui, &mut s.size, units, 0.5..=5000.0); ui.end_row(); }

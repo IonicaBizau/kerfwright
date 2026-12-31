@@ -11,7 +11,7 @@ impl App {
     pub fn tool_page(&mut self, ui: &mut Ui) {
         let u = self.doc.job.units;
         let org = self.doc.job.origin_xy();
-        ui.heading(self.tool.info().0);
+        theme::title(ui, self.tool.icon(), self.tool.info().0);
         let t = self.tool;
         let sized = matches!(t, Tool::Circle | Tool::Ellipse | Tool::Rect | Tool::Polygon | Tool::Star);
         if sized {
@@ -67,7 +67,7 @@ impl App {
         let picked = |ui: &mut Ui| if n == 0 { ui.colored_label(theme::AMBER, "Select one or more vectors first."); } else { ui.weak(many(n)); };
         match self.dialog {
             Dialog::Job => {
-                ui.heading("Job Setup");
+                theme::title(ui, Icon::Job, "Job Setup");
                 let was = self.doc.job.clone();
                 let j = &mut self.doc.job;
                 card(ui, "Job Size", |ui| {
@@ -98,7 +98,7 @@ impl App {
                 close = ok || cancel;
             }
             Dialog::Move => {
-                ui.heading("Move Objects"); picked(ui);
+                theme::title(ui, Icon::Move, "Move Objects"); picked(ui);
                 card(ui, "", |ui| {
                     ui.horizontal(|ui| { ui.radio_value(&mut self.relative, true, "Move by"); ui.radio_value(&mut self.relative, false, "Move to"); });
                     grid(ui, "mv", |ui| { row(ui, "X", |ui| length(ui, &mut self.entry[0], u, -1e4..=1e4)); row(ui, "Y", |ui| length(ui, &mut self.entry[1], u, -1e4..=1e4)); });
@@ -108,7 +108,7 @@ impl App {
                 if go { if let Some(b) = self.bounds() { let v = Vec2::new(self.entry[0], self.entry[1]); let o = self.doc.job.origin_xy(); self.nudge_to(if self.relative { v } else { o + v - b.origin() }) } }
             }
             Dialog::Size => {
-                ui.heading("Set Size"); picked(ui);
+                theme::title(ui, Icon::Size, "Set Size"); picked(ui);
                 if let Some(b) = self.bounds() { card(ui, "", |ui| {
                     let (mut w, mut h) = (b.width(), b.height());
                     let (cw, ch) = grid(ui, "size", |ui| (row(ui, "Width (X)", |ui| length(ui, &mut w, u, 0.05..=1e5)), row(ui, "Height (Y)", |ui| length(ui, &mut h, u, 0.05..=1e5))));
@@ -121,14 +121,14 @@ impl App {
                 close = ui.button("Close").clicked();
             }
             Dialog::Rotate => {
-                ui.heading("Rotate Objects"); picked(ui);
+                theme::title(ui, Icon::Rotate, "Rotate Objects"); picked(ui);
                 card(ui, "", |ui| grid(ui, "rot", |ui| row(ui, "Angle", |ui| ui.add(DragValue::new(&mut self.angle).range(-360.0..=360.0).suffix("\u{b0}")))));
                 ui.weak("Positive angles turn anticlockwise.");
                 let (go, c) = pair(ui, "Apply", "Close"); close = c;
                 if go { self.about_centre(Affine::rotate(self.angle.to_radians())) }
             }
             Dialog::Mirror => {
-                ui.heading("Mirror Objects"); picked(ui);
+                theme::title(ui, Icon::Mirror, "Mirror Objects"); picked(ui);
                 card(ui, "", |ui| {
                     if ui.button("Flip left to right").clicked() { self.about_centre(Affine::scale_non_uniform(-1.0, 1.0)) }
                     if ui.button("Flip top to bottom").clicked() { self.about_centre(Affine::scale_non_uniform(1.0, -1.0)) }
@@ -141,7 +141,7 @@ impl App {
                 close = ui.button("Close").clicked();
             }
             Dialog::Align => {
-                ui.heading("Align Objects"); picked(ui);
+                theme::title(ui, Icon::Align, "Align Objects"); picked(ui);
                 card(ui, "Material", |ui| if ui.button("Centre in material (F9)").clicked() { self.centre_in_stock() });
                 card(ui, if n == 1 { "To the Material" } else { "To Each Other" }, |ui| {
                     ui.horizontal(|ui| for (n, k) in [("Left", 0.0), ("Centre", 0.5), ("Right", 1.0)] { if ui.button(n).clicked() { self.align(Some(k), None) } });
@@ -150,7 +150,7 @@ impl App {
                 close = ui.button("Close").clicked();
             }
             Dialog::Offset => {
-                ui.heading("Offset Vectors"); picked(ui);
+                theme::title(ui, Icon::Offset, "Offset Vectors"); picked(ui);
                 card(ui, "", |ui| {
                     let mut out = self.offset >= 0.0; let mut d = self.offset.abs();
                     ui.horizontal(|ui| { ui.radio_value(&mut out, true, "Outwards"); ui.radio_value(&mut out, false, "Inwards"); });
@@ -161,19 +161,19 @@ impl App {
                 if go { self.offset_selection() }
             }
             Dialog::Fillet => {
-                ui.heading("Round Corners"); picked(ui);
+                theme::title(ui, Icon::Fillet, "Round Corners"); picked(ui);
                 card(ui, "", |ui| grid(ui, "fil", |ui| row(ui, "Radius", |ui| length(ui, &mut self.fillet, u, 0.05..=1000.0))));
                 let (go, c) = pair(ui, "Apply", "Close"); close = c;
                 if go { self.round_corners() }
             }
             Dialog::Array => {
-                ui.heading("Array Copy"); picked(ui);
+                theme::title(ui, Icon::Array, "Array Copy"); picked(ui);
                 card(ui, "", |ui| { let a = &mut self.array; grid(ui, "arr", |ui| { row(ui, "Columns (X)", |ui| ui.add(DragValue::new(&mut a.0).range(1..=100))); row(ui, "Rows (Y)", |ui| ui.add(DragValue::new(&mut a.1).range(1..=100))); row(ui, "Column step", |ui| length(ui, &mut a.2, u, -5000.0..=5000.0)); row(ui, "Row step", |ui| length(ui, &mut a.3, u, -5000.0..=5000.0)); }) });
                 let (go, c) = pair(ui, "Copy", "Close"); close = c;
                 if go { self.make_array() }
             }
             Dialog::Ring => {
-                ui.heading("Circular Copy"); picked(ui);
+                theme::title(ui, Icon::Ring, "Circular Copy"); picked(ui);
                 let org = self.doc.job.origin_xy();
                 card(ui, "", |ui| grid(ui, "ring", |ui| {
                     row(ui, "Number of copies", |ui| ui.add(DragValue::new(&mut self.ring.0).range(2..=360)));
@@ -187,7 +187,7 @@ impl App {
                 if go { self.make_ring() }
             }
             Dialog::Nest => {
-                ui.heading("Nest Parts");
+                theme::title(ui, Icon::Nest, "Nest Parts");
                 ui.weak(if n == 0 { "Arranges every visible vector by its true shape.".into() } else { format!("Arranges the {n} selected vectors by their true shape.") });
                 let f = &mut self.nest;
                 card(ui, "", |ui| grid(ui, "nest", |ui| {
@@ -201,7 +201,7 @@ impl App {
                 if go { self.start_nesting() }
             }
             Dialog::Inlay => {
-                ui.heading("Make Inlay"); picked(ui);
+                theme::title(ui, Icon::Inlay, "Make Inlay"); picked(ui);
                 let (f, tools) = (&mut self.inlay, &self.doc.tools);
                 let pick = |ui: &mut Ui, id: &str, v: &mut usize, ok: fn(&Cutter) -> bool| { egui::ComboBox::from_id_salt(id).width(130.0).selected_text(tools.get(*v).filter(|t| ok(&t.cutter)).map_or("Choose", |t| &t.name)).show_ui(ui, |ui| for (i, t) in tools.iter().enumerate().filter(|t| ok(&t.1.cutter)) { ui.selectable_value(v, i, &t.name); }); };
                 card(ui, "Type", |ui| { ui.horizontal(|ui| { ui.radio_value(&mut f.v, true, "V-carved"); ui.radio_value(&mut f.v, false, "Straight"); }); ui.weak(if f.v { "Keeps sharp corners. The plug is mirrored, glued in face down, then cut or planed flush." } else { "Corners are rounded so both parts match. The plug is cut right through the material." }); });
@@ -246,8 +246,8 @@ impl App {
             Dialog::Shortcuts => close = modal(380.0, &mut |ui| {
                 ui.heading("Keyboard Shortcuts");
                 egui::Grid::new("keys").striped(true).num_columns(2).min_col_width(170.0).show(ui, |ui| {
-                    for (_, n, k) in Tool::ALL { row(ui, n, |ui| ui.strong(k.name())); }
-                    for (n, k) in [("2D view", "F2"), ("3D view", "F3"), ("Snap to grid", "F4"), ("Centre in material", "F9"), ("Join vectors", "J"), ("Zoom to the material", "F"), ("Tile side by side / stacked", "Page Up / Page Down"), ("Move by 1 mm", "Arrow keys"), ("Pan", "Middle or right drag, Space + drag")] { row(ui, n, |ui| ui.strong(k)); }
+                    for (_, n, k) in Tool::ALL { row(ui, n, |ui| ui.label(theme::bold(k.name()))); }
+                    for (n, k) in [("2D view", "F2"), ("3D view", "F3"), ("Snap to grid", "F4"), ("Design panel", "F11"), ("Toolpaths panel", "F12"), ("Centre in material", "F9"), ("Join vectors", "J"), ("Zoom to the material", "F"), ("Tile side by side / stacked", "Page Up / Page Down"), ("Move by 1 mm", "Arrow keys"), ("Pan", "Middle or right drag, Space + drag")] { row(ui, n, |ui| ui.label(theme::bold(k))); }
                 });
                 if ui.button("Close").clicked() { ui.close() }
             }),
@@ -312,14 +312,14 @@ impl App {
                             row(ui, "Name", |ui| ui.add(egui::TextEdit::singleline(&mut t.name).desired_width(200.0)));
                             row(ui, "Tool type", |ui| { let old = t.cutter; let mut n = kind(&old); egui::ComboBox::from_id_salt("cut").selected_text(n).show_ui(ui, |ui| for c in [Cutter::EndMill, Cutter::BallNose, Cutter::VBit { angle: 60.0 }, Cutter::Drill] { if ui.selectable_value(&mut n, kind(&c), kind(&c)).changed() { t.cutter = c } }) });
                         });
-                        ui.add_space(4.0); ui.strong("Geometry");
+                        ui.add_space(4.0); ui.label(theme::bold("Geometry"));
                         grid(ui, "t2", |ui| { row(ui, "Diameter", |ui| length(ui, &mut t.diameter, u, 0.05..=200.0)); if let Cutter::VBit { angle } = &mut t.cutter { row(ui, "Included angle", |ui| ui.add(DragValue::new(angle).range(10.0..=170.0).suffix("\u{b0}"))); } });
-                        ui.add_space(4.0); ui.strong("Cutting Parameters");
+                        ui.add_space(4.0); ui.label(theme::bold("Cutting Parameters"));
                         grid(ui, "t3", |ui| {
                             row(ui, "Pass depth", |ui| length(ui, &mut t.pass_depth, u, 0.05..=200.0));
                             row(ui, "Stepover", |ui| ui.horizontal(|ui| { let mut s = t.stepover * t.diameter; let top = t.diameter; if length(ui, &mut s, u, top * 0.01..=top) { t.stepover = s / top } let mut p = t.stepover * 100.0; if ui.add(DragValue::new(&mut p).range(1.0..=100.0).max_decimals(1).suffix(" %")).changed() { t.stepover = p / 100.0 } }));
                         });
-                        ui.add_space(4.0); ui.strong("Feeds and Speeds");
+                        ui.add_space(4.0); ui.label(theme::bold("Feeds and Speeds"));
                         grid(ui, "t4", |ui| {
                             row(ui, "Spindle speed", |ui| ui.add(DragValue::new(&mut t.rpm).range(0.0..=60000.0).speed(50.0).max_decimals(0).suffix(" rpm")));
                             for (n, v) in [("Feed rate", &mut t.feed), ("Plunge rate", &mut t.plunge)] { let mut x = *v / k; if row(ui, n, |ui| ui.add(DragValue::new(&mut x).range(1.0 / k..=30000.0 / k).max_decimals(1).suffix(format!(" {}/min", u.label())))).changed() { *v = x * k } }

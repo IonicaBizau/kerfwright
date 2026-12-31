@@ -1,38 +1,109 @@
 use eframe::egui::{self, Color32, Response, Sense, Stroke, Ui, vec2};
-use kerf_core::kurbo::{BezPath, PathEl};
+use kerf_core::{kurbo::{BezPath, PathEl}, tools::Cutter};
 use std::{cell::RefCell, collections::HashMap};
 
 /// Warnings that must stay readable on a light panel.
 pub const AMBER: Color32 = Color32::from_rgb(176, 92, 0);
 pub const TEAL: Color32 = Color32::from_rgb(0, 128, 122);
-pub const ACCENT: Color32 = Color32::from_rgb(28, 104, 146);
-pub const SELECT: Color32 = Color32::from_rgb(222, 28, 150);
+pub const ACCENT: Color32 = Color32::from_rgb(0, 103, 184);
+pub const SELECT: Color32 = Color32::from_rgb(255, 0, 255);
 /// Fill behind a chosen item.
-pub const PICK: Color32 = Color32::from_rgb(196, 222, 236);
-pub const BG: Color32 = Color32::from_rgb(222, 226, 230);
-pub const PANEL: Color32 = Color32::from_rgb(241, 243, 245);
+pub const PICK: Color32 = Color32::from_rgb(205, 228, 247);
+pub const BG: Color32 = Color32::from_rgb(235, 235, 235);
+pub const PANEL: Color32 = Color32::from_rgb(245, 245, 245);
 pub const BOARD: Color32 = Color32::WHITE;
-pub const TEXT: Color32 = Color32::from_rgb(28, 34, 42);
-pub const DIM: Color32 = Color32::from_rgb(92, 102, 114);
-pub const LINE: Color32 = Color32::from_rgb(202, 208, 214);
+/// Title strips above the side panels, and the chosen tab.
+pub const STRIP: Color32 = Color32::from_rgb(206, 206, 206);
+pub const TAB: Color32 = Color32::from_rgb(51, 51, 51);
+
+/// Plain interface fonts that come with each system, regular and bold. The bundled font fills in for anything missing.
+const FONTS: [(&str, &str); 5] = [("/System/Library/Fonts/Supplemental/Tahoma.ttf", "/System/Library/Fonts/Supplemental/Tahoma Bold.ttf"), ("C:\\Windows\\Fonts\\tahoma.ttf", "C:\\Windows\\Fonts\\tahomabd.ttf"), ("C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"), ("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans-Bold.ttf")];
+fn fonts() -> egui::FontDefinitions {
+    let mut f = egui::FontDefinitions::default();
+    let base = f.families[&egui::FontFamily::Proportional].clone();
+    let mut heavy = base.clone();
+    if let Some((a, b)) = FONTS.iter().find_map(|(a, b)| Some((std::fs::read(a).ok()?, std::fs::read(b).ok()?))) {
+        for (n, d) in [("ui", a), ("ui bold", b)] { f.font_data.insert(n.into(), std::sync::Arc::new(egui::FontData::from_owned(d))); }
+        f.families.get_mut(&egui::FontFamily::Proportional).unwrap().insert(0, "ui".into());
+        heavy.insert(0, "ui bold".into());
+    }
+    f.families.insert(heavy_family(), heavy);
+    f
+}
+fn heavy_family() -> egui::FontFamily { egui::FontFamily::Name("bold".into()) }
+pub fn bold_font(size: f32) -> egui::FontId { egui::FontId::new(size, heavy_family()) }
+pub fn bold(s: impl Into<String>) -> egui::RichText { egui::RichText::new(s).family(heavy_family()) }
+pub fn small(s: impl Into<String>) -> egui::RichText { egui::RichText::new(s).size(10.5).color(DIM) }
+/// The white bar with an icon and a name at the top of a form.
+pub fn title(ui: &mut Ui, icon: Icon, s: impl Into<String>) {
+    egui::Frame::new().fill(BOARD).corner_radius(2).inner_margin(6).outer_margin(egui::Margin { left: 0, right: 0, top: 2, bottom: 4 }).show(ui, |ui| ui.horizontal(|ui| {
+        ui.set_width(ui.available_width());
+        let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+        paint(ui.painter(), icon, r.shrink(2.0), true);
+        ui.add_space(4.0);
+        ui.label(bold(s).size(12.5));
+    }));
+}
+/// Folder tabs. The chosen one joins the page below it.
+pub fn tabs(ui: &mut Ui, names: &[&str], at: &mut u8) {
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+    let base = Stroke::new(1.0, Color32::from_gray(150));
+    let mut x = all.min.x;
+    ui.painter().line_segment([all.left_bottom(), all.right_bottom()], base);
+    for (i, n) in names.iter().enumerate() {
+        let on = *at == i as u8;
+        let g = ui.painter().layout_no_wrap(n.to_string(), if on { bold_font(12.0) } else { egui::FontId::proportional(12.0) }, TEXT);
+        let r = egui::Rect::from_min_max(egui::pos2(x, all.min.y + if on { 0.0 } else { 2.0 }), egui::pos2(x + g.size().x + 18.0, all.max.y));
+        let resp = ui.interact(r, ui.scope_id().with(("tab", i)), Sense::click());
+        ui.painter().rect_filled(r, 0, if on { BOARD } else if resp.hovered() { PICK } else { Color32::from_gray(238) });
+        ui.painter().line(vec![r.left_bottom(), r.left_top(), r.right_top(), r.right_bottom()], base);
+        if on { ui.painter().line_segment([r.left_bottom() + vec2(1.0, 0.0), r.right_bottom() - vec2(1.0, 0.0)], Stroke::new(2.0, BOARD)); }
+        ui.painter().galley(r.center() - g.size() / 2.0, g, TEXT);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, *n));
+        if resp.clicked() { *at = i as u8 }
+        x = r.max.x;
+    }
+}
+/// A small upright cutter showing its real tip shape.
+pub fn cutter(p: &egui::Painter, r: egui::Rect, c: &Cutter) {
+    let (l, w, t, b) = (r.min.x + 1.0, r.max.x - 1.0, r.min.y, r.max.y);
+    let m = r.center().x;
+    let edge = Stroke::new(1.0, Color32::from_gray(80));
+    let tip = match c {
+        Cutter::EndMill => vec![egui::pos2(w, b), egui::pos2(l, b)],
+        Cutter::BallNose => vec![egui::pos2(w, b - 4.0), egui::pos2(m + 2.0, b - 0.7), egui::pos2(m - 2.0, b - 0.7), egui::pos2(l, b - 4.0)],
+        Cutter::VBit { .. } => vec![egui::pos2(w, b - 7.0), egui::pos2(m, b), egui::pos2(l, b - 7.0)],
+        Cutter::Drill => vec![egui::pos2(w, b - 3.0), egui::pos2(m, b), egui::pos2(l, b - 3.0)],
+    };
+    let mut v = vec![egui::pos2(l, t), egui::pos2(w, t)];
+    v.extend(tip);
+    p.add(egui::Shape::convex_polygon(v, Color32::from_gray(196), edge));
+    if !matches!(c, Cutter::VBit { .. }) { for y in [0.35, 0.6] { let y = t + (b - t) * y; p.line_segment([egui::pos2(l, y + 2.5), egui::pos2(w, y - 1.0)], edge); } }
+}
+pub const TEXT: Color32 = Color32::from_rgb(20, 20, 20);
+pub const DIM: Color32 = Color32::from_rgb(100, 100, 100);
+pub const LINE: Color32 = Color32::from_rgb(205, 205, 205);
 pub const RED: Color32 = Color32::from_rgb(190, 32, 32);
 
 pub fn apply(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
     ctx.set_theme(egui::Theme::Light);
     ctx.global_style_mut(|s| {
         let v = &mut s.visuals;
-        v.panel_fill = PANEL; v.window_fill = PANEL; v.extreme_bg_color = Color32::WHITE; v.faint_bg_color = Color32::from_rgb(232, 236, 239);
+        v.panel_fill = PANEL; v.window_fill = PANEL; v.extreme_bg_color = Color32::WHITE; v.faint_bg_color = Color32::from_gray(236);
         v.override_text_color = Some(TEXT);
         v.weak_text_color = Some(DIM);
         v.selection.bg_fill = PICK; v.selection.stroke = Stroke::new(1.0, ACCENT);
         v.hyperlink_color = ACCENT;
         for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] { w.corner_radius = 2.into(); }
-        v.widgets.inactive.weak_bg_fill = Color32::from_rgb(250, 251, 252); v.widgets.inactive.bg_fill = Color32::from_rgb(229, 234, 238); v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(176, 184, 192));
-        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(228, 239, 246); v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.inactive.weak_bg_fill = Color32::from_gray(252); v.widgets.inactive.bg_fill = Color32::from_gray(240); v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_gray(172));
+        v.widgets.hovered.weak_bg_fill = Color32::from_rgb(229, 241, 251); v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
         v.widgets.active.weak_bg_fill = PICK;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-        s.spacing.item_spacing = vec2(7.0, 5.0); s.spacing.button_padding = vec2(8.0, 3.0);
-        for (k, f) in s.text_styles.iter_mut() { f.size = match k { egui::TextStyle::Heading => 16.0, egui::TextStyle::Small => 10.5, _ => 12.5 } }
+        v.window_corner_radius = 2.into(); v.menu_corner_radius = 0.into();
+        s.spacing.item_spacing = vec2(6.0, 4.0); s.spacing.button_padding = vec2(8.0, 2.0); s.spacing.icon_width = 14.0; s.spacing.interact_size.y = 19.0;
+        for (k, f) in s.text_styles.iter_mut() { f.size = match k { egui::TextStyle::Heading => { f.family = heavy_family(); 13.5 } egui::TextStyle::Small => 10.5, _ => 12.0 } }
     });
 }
 
@@ -138,12 +209,22 @@ fn lines(d: &str) -> Lines {
     });
     v
 }
+/// Icons for things made of material sit on a piece of wood.
+fn wooden(i: Icon) -> bool { matches!(i, Icon::Profile | Icon::Pocket | Icon::Drill | Icon::Engrave | Icon::VCarve | Icon::Rough | Icon::Finish | Icon::Inlay | Icon::Dome | Icon::Bevel | Icon::Flat | Icon::Relief | Icon::ExportModel | Icon::ImportModel) }
 pub fn paint(p: &egui::Painter, icon: Icon, r: egui::Rect, enabled: bool) {
     thread_local! { static ART: RefCell<HashMap<Icon, [Lines; 3]>> = Default::default(); }
-    let k = r.width() / 24.0;
     let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.35) };
+    let wood = wooden(icon);
+    let r = if wood {
+        let d = r.width() * 0.09;
+        let slab = r.expand(d * 0.6);
+        p.rect_filled(slab.translate(vec2(0.0, d)), 2, fade(Color32::from_rgb(150, 104, 58)));
+        p.rect_filled(slab, 2, fade(Color32::from_rgb(232, 196, 146)));
+        r.shrink(r.width() * 0.07)
+    } else { r };
+    let k = r.width() / 24.0;
     ART.with_borrow_mut(|a| for (i, l) in a.entry(icon).or_insert_with(|| icon.art().map(lines)).iter().enumerate() {
-        let c = fade(if i == 0 { Color32::from_rgb(58, 70, 84) } else { Color32::from_rgb(214, 104, 26) });
+        let c = fade(if i == 0 { if wood { Color32::from_rgb(84, 50, 22) } else { Color32::from_gray(64) } } else if wood { Color32::from_rgb(196, 42, 28) } else { Color32::from_rgb(30, 112, 214) });
         for (q, closed) in l {
             let v: Vec<_> = q.iter().map(|q| r.min + vec2(q[0], q[1]) * k).collect();
             p.add(if i == 2 { egui::Shape::convex_polygon(v, c, Stroke::NONE) } else if *closed { egui::Shape::closed_line(v, Stroke::new(1.5, c)) } else { egui::Shape::line(v, Stroke::new(1.5, c)) });
@@ -152,8 +233,8 @@ pub fn paint(p: &egui::Painter, icon: Icon, r: egui::Rect, enabled: bool) {
 }
 pub fn button(ui: &mut Ui, icon: Icon, tip: &str, on: bool, enabled: bool, size: f32) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(size, size), if enabled { Sense::click() } else { Sense::hover() });
-    if on || enabled && resp.hovered() { ui.painter().rect(r, 2, if on { PICK } else { Color32::from_rgb(228, 239, 246) }, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside); }
-    paint(ui.painter(), icon, r.shrink(size * 0.13), enabled);
+    if on || enabled && resp.hovered() { ui.painter().rect(r, 2, if on { PICK } else { Color32::from_rgb(229, 241, 251) }, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside); }
+    paint(ui.painter(), icon, r.shrink(size * 0.15), enabled);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, tip));
     resp.on_hover_text(tip)
 }
@@ -162,7 +243,7 @@ pub fn side_tab(ui: &mut Ui, label: &str, on: bool) -> bool {
     let c = if on { Color32::WHITE } else { TEXT };
     let g = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(12.5), c);
     let (r, resp) = ui.allocate_exact_size(vec2(20.0, g.size().x + 16.0), Sense::click());
-    ui.painter().rect_filled(r, 0, if on { Color32::from_rgb(48, 58, 70) } else if resp.hovered() { PICK } else { Color32::from_rgb(222, 227, 231) });
+    ui.painter().rect_filled(r, 0, if on { TAB } else if resp.hovered() { PICK } else { Color32::from_gray(222) });
     let at = egui::pos2(r.center().x + g.size().y / 2.0, r.min.y + 8.0);
     ui.painter().add(egui::epaint::TextShape::new(at, g, c).with_angle(std::f32::consts::FRAC_PI_2));
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));

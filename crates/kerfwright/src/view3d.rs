@@ -131,7 +131,7 @@ impl App {
         let mut total = 0.0;
         for t in &self.doc.toolpaths { if t.visible && !t.stale {
             let s = t.stats(&self.doc.tools[t.tool]); total += s.seconds;
-            ui.strong(&t.name);
+            ui.label(theme::bold(&t.name));
             ui.weak(format!("{}  -  {:.1} m cutting  -  deepest {:.2} mm", crate::panels::time(s.seconds), s.cut / 1000.0, -s.deepest));
         } }
         if total > 0.0 { ui.separator(); ui.label(format!("Estimated machining time: {}", crate::panels::time(total))); ui.weak("Excludes acceleration and tool changes.") ; }
@@ -177,7 +177,7 @@ impl App {
             let mut v: Vec<f32> = vec![];
             for s in self.doc.shapes.iter().filter(|s| self.doc.layers[s.layer].visible) {
                 let l = self.doc.layers[s.layer].color;
-                let c = if self.sel.contains(&s.id) { [0.87, 0.11, 0.59] } else { l.map(|c| c as f32 / 255.0) };
+                let c = if self.sel.contains(&s.id) { [1.0, 0.0, 1.0] } else { l.map(|c| c as f32 / 255.0) };
                 let top = |q: &kerf_core::kurbo::Point| self.view.field.as_ref().map_or(0.0, |f| if self.view.done || self.view.run.is_some() { 0.0 } else { f.at(*q) as f32 });
                 for k in s.contours() { let n = k.pts.len(); for i in 0..if k.closed { n } else { n - 1 } { for q in [&k.pts[i], &k.pts[(i + 1) % n]] { v.extend([q.x as f32, q.y as f32, top(q) + 0.15, 0.0, 0.0, 1.0]); v.extend(c) } } }
             }
@@ -193,6 +193,8 @@ impl App {
         if resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) { let d = resp.drag_delta() * v.dist * 0.0012; let (s, c) = v.yaw.sin_cos(); v.look += vec2(-d.x * c + d.y * s, d.x * s + d.y * c) }
         if resp.hovered() { v.dist = (v.dist * (-ui.input(|i| i.smooth_scroll_delta.y) * 0.002).exp()).clamp(0.08, 6.0) }
         if resp.double_clicked() { let f = View3d::default(); v.yaw = f.yaw; v.pitch = f.pitch; v.dist = f.dist; v.look = f.look }
+        crate::menus::context(&resp, |ui| self.view_menu(ui));
+        let v = &mut self.view;
         ui.painter().rect_filled(rect, 0, theme::BG);
         let size = j.width.max(j.height) as f32;
         let t = [j.width as f32 / 2.0 + v.look.x * size, j.height as f32 / 2.0 + v.look.y * size, -j.thickness as f32 / 2.0];

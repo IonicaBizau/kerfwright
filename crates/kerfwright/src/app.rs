@@ -37,11 +37,13 @@ struct Batch { rev: u64, rx: mpsc::Receiver<(usize, anyhow::Result<Vec<Move>>)>,
 pub struct App {
     pub doc: Document, pub base: Document, pub undo: Vec<Document>, pub redo: Vec<Document>, pub rev: u64, base_rev: u64, saved_rev: u64,
     pub path: Option<PathBuf>, pub sel: Vec<u64>, pub views: Views, pub left: Left, pub left_open: bool, pub right_open: bool, pub page: Page, pub show_grid: bool, pub show_paths: bool, pub zoom_to: Option<Rect>, pub entry: [f64; 4], pub linked: bool, pub relative: bool, pub angle: f64, pub ring: (u32, f64), pub fillet: f64, pub job_was: Option<Job>, pub draft_tools: Option<ToolDraft>, pub settings: Option<PathBuf>, pub ask_donation: bool, /// A donation prompt waiting until no form is open.
-    pub donate: Option<&'static str>, pub preview_thanked: bool, pub tool: Tool, pub layer: usize,
+    pub donate: Option<&'static str>, /// The toolpath picked in the list, which may differ from the one in the form.
+    pub chosen: Option<usize>, pub naming: Option<(crate::menus::Naming, String)>, /// What was right-clicked in node editing.
+    pub node_at: Option<(u64, crate::canvas::Spot)>, pub preview_thanked: bool, pub tool: Tool, pub layer: usize,
     pub status: (String, bool), pub dialog: Dialog, pub shelf: Shelf, pub form: Form, pub view: View3d,
     pub pan: egui::Vec2, pub canvas_centre: egui::Pos2, pub zoom: f32, pub fit: bool, pub snap: bool, pub drag: crate::canvas::Drag, pub draft: Vec<Point>, pub cursor: Option<Point>,
     pub cache: (u64, Vec<(u64, Vec<Contour>)>), pub text: TextSpec, pub fonts: Vec<String>, pub sides: usize, pub inner: f64, pub corner: f64,
-    pub array: (u32, u32, f64, f64), pub offset: f64, pub post: usize, clip: Vec<Shape>, batch: Option<Batch>, nesting: Option<Nesting>, pub nest: NestForm, pub inlay: InlayForm, quitting: bool, title: String,
+    pub array: (u32, u32, f64, f64), pub offset: f64, pub post: usize, pub clip: Vec<Shape>, batch: Option<Batch>, nesting: Option<Nesting>, pub nest: NestForm, pub inlay: InlayForm, quitting: bool, title: String,
     shot: Option<(PathBuf, u32)>,
 }
 
@@ -59,7 +61,7 @@ impl App {
         let fonts = text::families();
         let family = ["Arial", "Helvetica", "DejaVu Sans", "Liberation Sans"].iter().find(|f| fonts.iter().any(|g| g == *f)).map(|s| s.to_string()).or(fonts.first().cloned()).unwrap_or_default();
         let mut a = App {
-            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], views: Views::Flat, left: Left::Drawing, left_open: true, right_open: true, page: Page::List, show_grid: true, show_paths: true, zoom_to: None, entry: [150.0, 100.0, 50.0, 50.0], linked: true, relative: true, angle: 90.0, ring: (6, 360.0), fillet: 5.0, job_was: None, draft_tools: None, settings: start.settings.clone(), ask_donation: true, donate: None, preview_thanked: false, tool: Tool::Select, layer: 0,
+            base: doc.clone(), doc, undo: vec![], redo: vec![], rev: 1, base_rev: 1, saved_rev: 1, path: None, sel: vec![], views: Views::Flat, left: Left::Drawing, left_open: true, right_open: true, page: Page::List, show_grid: true, show_paths: true, zoom_to: None, entry: [150.0, 100.0, 50.0, 50.0], linked: true, relative: true, angle: 90.0, ring: (6, 360.0), fillet: 5.0, job_was: None, draft_tools: None, settings: start.settings.clone(), ask_donation: true, donate: None, chosen: None, naming: None, node_at: None, preview_thanked: false, tool: Tool::Select, layer: 0,
             status: ("Ready".into(), false), dialog: Dialog::None, shelf: Shelf::new(), form: Form::default(), view: View3d::default(), pan: egui::Vec2::ZERO, canvas_centre: egui::Pos2::ZERO, zoom: 2.0, fit: true, snap: true,
             drag: Default::default(), draft: vec![], cursor: None, cache: (0, vec![]), text: TextSpec { text: "Text".into(), family, size: 30.0, bold: false, spacing: 0.0, placement: Affine::IDENTITY.as_coeffs() }, fonts,
             sides: 6, inner: 0.45, corner: 0.0, array: (3, 2, 50.0, 50.0), offset: 5.0, post: 0, clip: vec![], batch: None, nesting: None, nest: NestForm { gap: 8.0, margin: 8.0, turns: 4, copies: 1 }, inlay: InlayForm { v: true, separate: false, depth: 4.0, gap: 0.1, glue: 0.5, saw: 1.5, mill: 1, bit: 5, clear: true }, quitting: false, title: String::new(), shot: start.shot.map(|p| (p, 0)),
@@ -75,6 +77,8 @@ impl App {
         match start.stage.as_deref() {
             Some("relief") => { a.left = Left::Components; a.views = Views::Side }
             Some("clipart") => a.left = Left::Clipart,
+            Some("layers") => { a.left = Left::Layers; a.add_layer(); a.doc.layers[0].locked = true }
+            Some("save") => a.open_page(Page::Save),
             Some("form") => { a.edit_toolpath(1) }
             Some("tools") => a.open(Dialog::Tools),
             Some("job") => a.open(Dialog::Job),
@@ -174,6 +178,7 @@ impl App {
         self.layer = self.layer.min(self.doc.layers.len() - 1);
         if self.page == Page::Form && self.form.editing.is_some() { self.page = Page::List }
         self.form.editing = None;
+        self.chosen = self.chosen(); self.naming = None; self.node_at = None;
         self.view.reset();
     }
     fn commit(&mut self) {
@@ -185,7 +190,7 @@ impl App {
     }
     fn replace(&mut self, d: Document, path: Option<PathBuf>) {
         self.doc = d; self.path = path; self.undo.clear(); self.redo.clear(); self.rev += 1; self.base = self.doc.clone(); self.base_rev = self.rev; self.saved_rev = self.rev;
-        self.sel.clear(); self.layer = 0; self.fit = true; self.view = View3d::default(); self.form = Form::default(); self.batch = None; self.draft.clear(); self.page = Page::List; self.tool = Tool::Select;
+        self.sel.clear(); self.layer = 0; self.fit = true; self.view = View3d::default(); self.form = Form::default(); self.batch = None; self.draft.clear(); self.page = Page::List; self.tool = Tool::Select; self.chosen = None; self.naming = None; self.node_at = None;
     }
     fn load(&mut self, p: PathBuf) {
         match Document::load(&p) { Ok(d) => { self.replace(d, Some(p)); self.say("Opened. Toolpaths are being recalculated."); self.recalculate() } Err(e) => self.fail(format!("Could not open the file: {e:#}")) }
@@ -284,6 +289,10 @@ impl App {
     }
     pub fn recalculate(&mut self) {
         let todo: Vec<usize> = (0..self.doc.toolpaths.len()).filter(|i| self.doc.toolpaths[*i].stale).collect();
+        self.calculate(todo)
+    }
+    /// Calculates the listed toolpaths in the background.
+    pub fn calculate(&mut self, todo: Vec<usize>) {
         if todo.is_empty() { return }
         let (tx, rx) = mpsc::channel();
         self.batch = Some(Batch { rev: self.rev, rx, left: todo.len() });
@@ -455,6 +464,8 @@ impl App {
         if hit(Modifiers::NONE, Key::F2) { self.views = Views::Flat }
         if hit(Modifiers::NONE, Key::F3) { self.views = Views::Solid }
         if hit(Modifiers::NONE, Key::F4) { self.snap = !self.snap }
+        if hit(Modifiers::NONE, Key::F11) { self.toggle_dock(false) }
+        if hit(Modifiers::NONE, Key::F12) { self.toggle_dock(true) }
         if hit(Modifiers::NONE, Key::PageUp) { self.views = Views::Side }
         if hit(Modifiers::NONE, Key::PageDown) { self.views = Views::Stack }
         if hit(cs, Key::Z) || hit(c, Key::Y) { self.step(false) }
@@ -489,6 +500,7 @@ impl App {
         d.toolpaths = vec![mk("Carve lettering", cam::Operation::VCarve { start: 0.0, flat_depth: None, from_surface: false, cleared_by: None }, 5, vec![id, w]),
             mk("Cut out", cam::Operation::Profile { side: cam::Side::Outside, start: 0.0, depth: 18.0, climb: true, allowance: 0.0, ramp: 20.0, tabs: 4, tab_len: 8.0, tab_height: 3.0, finish: Default::default() }, 0, vec![edge])];
         if std::env::var_os("KERF_DEMO_RELIEF").is_some() { let r = item("Soft 12-fold medallion").heightmap(384).unwrap(); self.add_relief("Medallion", r, None) }
+        self.chosen = Some(1);
         self.touch(true);
         // Sample layouts for checking these features by eye.
         match std::env::var("KERF_DEMO").as_deref() {
@@ -502,6 +514,18 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) { self.frame(ui) }
+    /// For screenshots of menus: KERF_POINTER="x,y;x,y" right-clicks the first place, then points at the others.
+    fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
+        let Some((_, n)) = &self.shot else { return };
+        let Ok(s) = std::env::var("KERF_POINTER") else { return };
+        let v: Vec<egui::Pos2> = s.split(';').filter_map(|p| { let mut n = p.split(',').map(|n| n.parse().ok()); Some(egui::pos2(n.next()??, n.next()??)) }).collect();
+        raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone));
+        // A third number scrolls there, to reach the end of a long form.
+        if let (Some(w), 5) = (s.split(',').nth(2).and_then(|w| w.parse().ok()), *n) { raw.events.extend([egui::Event::PointerMoved(v[0]), egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, w), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Unknown, modifiers: Modifiers::NONE }]) }
+        if s.split(',').count() == 3 { return }
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        match *n { 3 => raw.events.extend([egui::Event::PointerMoved(v[0]), press(v[0], true)]), 4 => raw.events.push(press(v[0], false)), n if n > 6 && (n - 7) / 8 + 1 < v.len() as u32 => raw.events.push(egui::Event::PointerMoved(v[((n - 7) / 8 + 1) as usize])), _ => {} }
+    }
 }
 impl App {
     pub fn frame(&mut self, ui: &mut egui::Ui) {

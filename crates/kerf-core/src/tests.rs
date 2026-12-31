@@ -445,7 +445,7 @@ fn finished(side: Side, tabs: u32, ramp: f64, finish: Finish) -> Operation { Ope
         let m = calculate(&d, &finished(side, 2, 20.0, f), 1, &[id]).unwrap_or_else(|e| panic!("{e}: {what}"));
         no_rapid_in_stock(&m);
         // With ramps nothing plunges straight into the material, except down the side of a tab.
-        for w in m.windows(2) { if w[1].kind == Kind::Plunge && w[0].z < 0.0 { assert!(w[0].z - w[1].z < 1e-5 || (w[0].z + 15.0).abs() < 1e-5, "plunge {w:?} {what}") } }
+        for w in m.windows(2) { if w[1].kind == Kind::Plunge && w[0].z < 0.0 && (w[0].x - w[1].x).hypot(w[0].y - w[1].y) < 1e-6 { assert!(w[0].z - w[1].z < 1e-5 || (w[0].z + 15.0).abs() < 1e-5, "plunge {w:?} {what}") } }
         let cut = simulate(&d, &m, 1);
         let walls = geom::Walls::new(&d.contours(&[id]));
         let area = geom::region(&d.contours(&[id]));
@@ -484,7 +484,7 @@ fn finished(side: Side, tabs: u32, ramp: f64, finish: Finish) -> Operation { Ope
     let ids: Vec<u64> = [(70.0, 10.0), (10.0, 50.0), (40.0, 30.0)].map(|(x, y)| d.add("r", make::rect(Rect::new(x, y, x + 12.0, y + 12.0), 0.0), 0)).into();
     for ramp in [Ramp::Smooth, Ramp::ZigZag] {
         let m = run(&d, finished(Side::Outside, 0, 10.0, Finish { ramp, ramp_angle: Some(10.0), ..Default::default() }), 1, &ids[..1]);
-        let steep = m.windows(2).filter(|w| w[1].kind == Kind::Cut && w[1].z < w[0].z - 1e-9).map(|w| ((w[0].z - w[1].z) / Point::new(w[0].x, w[0].y).distance(Point::new(w[1].x, w[1].y))).atan().to_degrees()).fold(0.0, f64::max);
+        let steep = m.windows(2).filter(|w| w[1].z < w[0].z - 1e-9 && (w[0].x - w[1].x).hypot(w[0].y - w[1].y) > 1e-6).map(|w| ((w[0].z - w[1].z) / Point::new(w[0].x, w[0].y).distance(Point::new(w[1].x, w[1].y))).atan().to_degrees()).fold(0.0, f64::max);
         assert!((steep - 10.0).abs() < 0.1, "{steep}");
     }
     let first = |order| {
@@ -532,4 +532,64 @@ fn finished(side: Side, tabs: u32, ramp: f64, finish: Finish) -> Operation { Ope
     let h = sheet::html(&d, "Job <1>").unwrap();
     for s in ["Job &lt;1&gt;", "Cut &amp; go", "My &lt;mill&gt;", "3 tabs, last pass", "18 mm", "1234 / 600 mm/min"] { assert!(h.contains(s), "{s}") }
     assert!(!h.contains("<mill>"));
+}
+/// Slope of the steepest cutting move in degrees, straight plunges into fresh material included.
+fn steepest(m: &[Move]) -> f64 {
+    let mut floor: std::collections::HashMap<(i64, i64), f64> = Default::default();
+    let key = |q: &Move| ((q.x * 100.0).round() as i64, (q.y * 100.0).round() as i64);
+    let mut worst: f64 = 0.0;
+    for w in m.windows(2) {
+        let xy = Point::new(w[0].x, w[0].y).distance(Point::new(w[1].x, w[1].y));
+        let cut = floor.get(&key(&w[1])).copied().unwrap_or(0.0);
+        // Only what lies below earlier cuts at the same place counts as fresh material.
+        if w[1].z < w[0].z - 1e-6 && (xy > 1e-6 || w[1].z < cut - 1e-3) { worst = worst.max((w[0].z - w[1].z).atan2(xy).to_degrees()) }
+        for q in w { let f = floor.entry(key(q)).or_insert(0.0); *f = f.min(q.z) }
+    }
+    worst
+}
+#[test] fn ramps_keep_their_slope_on_short_and_open_vectors() {
+    let mut d = doc();
+    let small = d.add("small", make::circle(Point::new(50.0, 40.0), 6.0), 0);
+    let line = d.add("line", kurbo::BezPath::from_svg("M20 20H50").unwrap(), 0);
+    let mut bad = vec![];
+    for (name, id, side) in [("closed", small, Side::Inside), ("open", line, Side::On)] { for ramp in [Ramp::Smooth, Ramp::ZigZag, Ramp::Spiral] { for angle in [None, Some(1.5)] {
+        let m = run(&d, finished(side, 0, 20.0, Finish { ramp, ramp_angle: angle, ..Default::default() }), 1, &[id]);
+        let s = steepest(&m);
+        // Spirals set their own slope from the length of the vector.
+        let limit = match (ramp, angle) { (Ramp::Spiral, _) => 45.0, (_, Some(a)) => a + 0.1, _ => (3.0f64 / 20.0).atan().to_degrees() + 0.1 };
+        if s > limit { bad.push(format!("{name} {ramp:?} {angle:?}: {s:.1} degrees, limit {limit:.1}")) }
+    } } }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+#[test] fn smooth_ramps_do_not_retract_between_passes() {
+    let mut d = doc();
+    let id = d.add("r", make::rect(Rect::new(30.0, 20.0, 70.0, 60.0), 0.0), 0);
+    for ramp in [Ramp::Smooth, Ramp::ZigZag, Ramp::Spiral] {
+        let m = run(&d, finished(Side::Outside, 2, 20.0, Finish { ramp, ..Default::default() }), 1, &[id]);
+        let lifts = m.windows(2).filter(|w| w[1].kind == Kind::Rapid && w[0].z < 0.0).count();
+        assert!(lifts <= 1, "{ramp:?} lifts {lifts} times");
+    }
+}
+#[test] fn ramps_run_at_the_plunge_rate_and_can_follow_the_lead() {
+    let mut d = doc();
+    let id = d.add("r", make::rect(Rect::new(30.0, 20.0, 70.0, 60.0), 0.0), 0);
+    for ramp in [Ramp::Smooth, Ramp::ZigZag, Ramp::Spiral] {
+        let m = run(&d, finished(Side::Outside, 0, 20.0, Finish { ramp, ..Default::default() }), 1, &[id]);
+        for w in m.windows(2) { if w[1].z < w[0].z - 1e-6 && w[1].z < 0.0 { assert_eq!(w[1].kind, Kind::Plunge, "{ramp:?} {w:?}") } }
+        assert!(m.iter().any(|q| q.kind == Kind::Cut));
+    }
+    let f = Finish { lead: Lead::Straight { angle: 45.0 }, lead_len: 8.0, ramp_on_lead: true, ..Default::default() };
+    let m = run(&d, finished(Side::Outside, 0, 20.0, f), 1, &[id]);
+    let walls = geom::Walls::new(&d.contours(&[id]));
+    let radius = d.tools[1].radius();
+    // Every descent happens out in the waste; along the part the cutter stays level.
+    for w in m.windows(2) { if w[1].z < w[0].z - 1e-6 && w[1].z < 0.0 { assert!(w.iter().any(|q| walls.dist(Point::new(q.x, q.y)) > radius + 0.1), "{w:?}") } }
+    assert!(steepest(&m) < 25.0, "{}", steepest(&m));
+    // With ordinary ramps the lead must not become a hidden plunge either.
+    for lead in [Lead::Straight { angle: 45.0 }, Lead::Circular { radius: 6.0 }] { for ramp in [Ramp::Smooth, Ramp::ZigZag, Ramp::Spiral] {
+        let m = run(&d, finished(Side::Outside, 0, 20.0, Finish { ramp, ramp_angle: Some(8.0), lead, lead_len: 6.0, lead_out: true, ..Default::default() }), 1, &[id]);
+        assert!(steepest(&m) < 8.2, "{lead:?} {ramp:?} {}", steepest(&m));
+    } }
+    let deepest = m.iter().map(|q| q.z).fold(0.0, f64::min);
+    assert!((deepest + 18.0).abs() < 1e-6);
 }
